@@ -81,11 +81,43 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={value}>
       {children}
 
+      {/*
+        Positioning — why this is not `right-4 w-full`.
+
+        It used to be:
+
+            fixed bottom-4 right-4 w-full max-w-sm px-4 sm:px-0
+
+        `w-full` on a fixed element resolves against the initial containing
+        block, i.e. the viewport. So on a 390px phone the box was 390px
+        wide *and* offset 16px from the right edge, which put its left edge
+        at -16px — 16px off-screen. The inner `px-4` then pushed the visible
+        toast to x=0, leaving 0px of gutter on the left and 32px on the
+        right. That asymmetry is the reported "messages drift to the left":
+        every success, error and update toast was mispositioned by 16px on
+        every phone, and the wider the toast the more obvious it was.
+
+        Anchoring both edges instead of one removes the class of bug rather
+        than tuning the offset. Below `sm` the container spans the viewport
+        with `inset-x-0`, `max-w-sm` caps it, and `mx-auto` centres what is
+        left — so the gutters are equal by construction at any width, with
+        no value to keep in sync.
+
+        From `sm` up, `left-auto` releases the left edge and it returns to
+        being anchored bottom-right, as designed. `w-full` is safe there
+        because `max-w-sm` binds before the viewport does.
+
+        `pb-[max(...)]` is the other half of the fix. index.html sets
+        `viewport-fit=cover`, which extends the layout viewport under the
+        home indicator on notched iPhones; without a safe-area allowance a
+        bottom-anchored toast sat partly beneath it. `max()` keeps the
+        original 1rem on hardware that reports a zero inset.
+      */}
       <div
         role="region"
         aria-live="polite"
         aria-label="Notifications"
-        className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] mx-auto flex w-full max-w-sm flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:mx-0"
       >
         {toasts.map(({ id, message, variant, action }) => {
           const { icon: Icon, className } = VARIANTS[variant] ?? VARIANTS.info;
@@ -95,8 +127,11 @@ export function ToastProvider({ children }) {
               className={`pointer-events-auto flex items-start gap-3 rounded-lg border p-4 shadow-lg ${className}`}
             >
               <Icon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <div className="flex-1">
-                <p className="text-sm">{message}</p>
+              {/* min-w-0 lets `break-words` actually wrap: without it the
+                  flex item refuses to shrink below its longest word and a
+                  pasted URL in an error message widens the whole toast. */}
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm">{message}</p>
                 {action && (
                   <button
                     type="button"

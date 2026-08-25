@@ -10,6 +10,7 @@ import { supabaseAdmin } from '../lib/supabase.js';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getCachedSession, cacheSession } from '../services/authCache.js';
+import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES } from '../config/roles.js';
 
 /**
  * Resolves a bearer token to a profile.
@@ -80,12 +81,14 @@ export const requireRole =
     next();
   };
 
-// SUPER_ADMIN is included everywhere ADMIN is. It outranks ADMIN, so
-// omitting it would leave the highest role with fewer permissions than
-// the one below it.
-export const requireStaff = requireRole('REP', 'ADMIN', 'SUPER_ADMIN');
-export const requireAdmin = requireRole('ADMIN', 'SUPER_ADMIN');
-export const requireSuperAdmin = requireRole('SUPER_ADMIN');
+// Role lists come from config/roles.js so that adding a role is one edit,
+// not seven. SUPER_ADMIN and DEV are included everywhere ADMIN is: a role
+// that outranks another but holds fewer permissions is a privilege
+// inversion, and the highest role having the fewest rights is the version
+// of that bug nobody notices until they need it.
+export const requireStaff = requireRole(...STAFF_ROLES);
+export const requireAdmin = requireRole(...ADMIN_ROLES);
+export const requireSuperAdmin = requireRole(...SUPER_ADMIN_ROLES);
 
 /**
  * Attaches `req.user` when a valid token is present, but never rejects.

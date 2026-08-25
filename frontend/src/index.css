@@ -8,6 +8,90 @@
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * ------------------------------------------------------------
+ * Viewport containment
+ * ------------------------------------------------------------
+ *
+ * There was no global width or overflow rule at all, which is why a single
+ * over-wide element anywhere in the app could shift the whole page.
+ *
+ * The mechanism matters, because it is what made "the notification bell
+ * drifts left" a *page-wide* symptom rather than one broken component: when
+ * any child is wider than the viewport, the document gains horizontal
+ * scroll. The sticky header is only as wide as the viewport, so as soon as
+ * the page is scrolled right, everything anchored to the header's right
+ * edge — the bell, the hamburger — travels off to the left while
+ * `position: fixed` overlays stay put. The elements are not
+ * mispositioned; the document underneath them is.
+ *
+ * `overflow-x: clip`, not `hidden`:
+ *
+ *   `hidden` on <body> makes it a scroll container, and `position: sticky`
+ *   resolves against the nearest scrollport — so it would silently break
+ *   the sticky header, which is a worse bug than the one being fixed.
+ *   `clip` establishes no scrollport, so the header keeps sticking to the
+ *   viewport.
+ *
+ * This is a backstop, not the fix. The actual overflow sources are dealt
+ * with where they occur (`break-words` on user-generated text, corrected
+ * anchoring on the toast container and the notification panel). It is here
+ * so that the next one to appear degrades into a clipped pixel instead of a
+ * whole page that no longer lines up.
+ */
+html {
+  /* Stops iOS Safari inflating body text in landscape, which reflows the
+     header wider than the viewport and re-creates the drift on its own. */
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: clip;
+}
+
+/*
+ * index.html sets `viewport-fit=cover`, which extends the layout viewport
+ * under the notch and home indicator. Nothing in the app compensated for
+ * it, so on notched iPhones the header sat under the status bar and
+ * bottom-anchored UI under the home indicator.
+ *
+ * Exposed as utilities rather than applied globally: only the elements
+ * actually touching a screen edge need it, and a blanket rule would add
+ * dead space on every other device.
+ */
+@utility pt-safe {
+  padding-top: max(0px, env(safe-area-inset-top));
+}
+
+@utility px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/*
+ * User-generated text: descriptions, comments, announcement bodies,
+ * feedback.
+ *
+ * These are all rendered `whitespace-pre-wrap` to preserve the line breaks
+ * a student typed. `pre-wrap` wraps at spaces but never inside a word, so a
+ * pasted URL or a 200-character keyboard mash is one unbreakable token that
+ * widens its container past the viewport — the most common real source of
+ * the horizontal overflow described above, and the one that arrives via
+ * ordinary use rather than a coding mistake.
+ *
+ * `overflow-wrap: anywhere` rather than `break-all`: it only breaks a word
+ * when there is no other option, so normal prose still wraps normally.
+ */
+.user-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 /* Respect users who have asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

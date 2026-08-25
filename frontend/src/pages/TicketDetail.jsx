@@ -8,7 +8,18 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, Clock, ThumbsUp, Lock, Send, AlertCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  MapPin,
+  Clock,
+  ThumbsUp,
+  Lock,
+  Send,
+  AlertCircle,
+  CheckCircle2,
+  Trash2,
+  Star,
+} from 'lucide-react';
 
 import { ticketApi } from '../lib/api.js';
 import { getAttachmentUrl } from '../lib/uploads.js';
@@ -19,6 +30,38 @@ import { Badge } from '../components/TicketCard.jsx';
 import { Spinner, FullPageSpinner } from '../components/Spinner.jsx';
 import StaffControls from '../components/StaffControls.jsx';
 import ResolutionActions from '../components/ResolutionActions.jsx';
+import UserName from '../components/UserName.jsx';
+import CommentDeleteButton from '../components/CommentDeleteButton.jsx';
+
+/**
+ * Renders the star line for a RATED timeline entry.
+ *
+ * Five glyphs rather than "4/5" alone: the filled/empty pair is readable at
+ * a glance in a dense list, and the numeric label after it is what a screen
+ * reader and anyone comparing two entries actually needs.
+ */
+function RatingStars({ score }) {
+  return (
+    <span className="inline-flex items-center gap-1 align-middle">
+      <span aria-hidden="true" className="inline-flex">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star
+            key={n}
+            size={13}
+            className={
+              n <= score
+                ? 'fill-amber-400 text-amber-400'
+                : 'text-slate-300 dark:text-slate-600'
+            }
+          />
+        ))}
+      </span>
+      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+        {score}/5
+      </span>
+    </span>
+  );
+}
 
 export default function TicketDetail() {
   const { id } = useParams();
@@ -92,9 +135,50 @@ export default function TicketDetail() {
       setComment('');
       setInternal(false);
     } catch (err) {
-      toast.error(err.message);
+      /**
+       * 409 means the thread closed underneath us — someone resolved the
+       * report while this page was open. Reloading is the right response:
+       * the status badge, the rating prompt and the comment box all need to
+       * change together, and telling the user "comments are closed" while
+       * still showing the box as open would be worse than the error.
+       */
+      if (err.status === 409) {
+        toast.info(err.message);
+        await load();
+      } else {
+        toast.error(err.displayMessage ?? err.message);
+      }
     } finally {
       setPosting(false);
+    }
+  };
+
+  /**
+   * Removes a comment.
+   *
+   * Dropped from local state on success rather than refetching the page:
+   * the only thing that changed is one row, and a full reload would scroll
+   * the reader back to the top of a thread they were part-way through.
+   *
+   * A 403 here means the server disagreed about the window — the clock ran
+   * out between render and click. Reloading resyncs, so the button is gone
+   * next time rather than still inviting a click that will fail again.
+   */
+  const handleDeleteComment = async (target) => {
+    try {
+      await ticketApi.deleteComment(id, target.id);
+      setTicket((t) => ({
+        ...t,
+        comments: (t.comments ?? []).filter((c) => c.id !== target.id),
+      }));
+      toast.success('Comment deleted.');
+    } catch (err) {
+      if (err.status === 403 || err.status === 404) {
+        toast.error(err.displayMessage ?? err.message);
+        await load();
+      } else {
+        toast.error(err.displayMessage ?? err.message);
+      }
     }
   };
 
@@ -135,7 +219,7 @@ export default function TicketDetail() {
           <span className="ml-auto font-mono text-xs text-slate-400 dark:text-slate-500">{ticket.ticketNumber}</span>
         </div>
 
-        <p className="mb-5 whitespace-pre-wrap text-[15px] leading-relaxed text-slate-800 dark:text-slate-100">
+        <p className="user-text mb-5 text-[15px] leading-relaxed text-slate-800 dark:text-slate-100">
           {ticket.description}
         </p>
 
@@ -165,7 +249,9 @@ export default function TicketDetail() {
           <div>
             <dt className="text-xs text-slate-500 dark:text-slate-400">Reported by</dt>
             <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-100">
-              {ticket.isAnonymous ? <span className="italic">Anonymous</span> : ticket.author?.fullName}
+              {/* `italicFallback` reproduces the italic "Anonymous" this
+                  used to render inline. */}
+              <UserName user={ticket.isAnonymous ? null : ticket.author} fallback="Anonymous" italicFallback />
             </dd>
           </div>
           <div>
@@ -195,7 +281,9 @@ export default function TicketDetail() {
           {ticket.assignedTo && (
             <div>
               <dt className="text-xs text-slate-500 dark:text-slate-400">Assigned to</dt>
-              <dd className="mt-0.5 text-slate-800 dark:text-slate-100">{ticket.assignedTo.fullName}</dd>
+              <dd className="mt-0.5 text-slate-800 dark:text-slate-100">
+                <UserName user={ticket.assignedTo} fallback="Unassigned" />
+              </dd>
             </div>
           )}
           {ticket.department && (
@@ -260,7 +348,20 @@ export default function TicketDetail() {
                     {event.type === 'UNASSIGNED' && 'Assignment removed'}
                     {event.type === 'CREATED' && 'Issue reported'}
                     {event.type === 'COMMENTED' && 'New comment'}
-                    {event.type === 'RATED' && 'Resolution rated'}
+                    {/* The rating was stored with a score and often a
+                        comment, and the timeline said only "Resolution
+                        rated". Both now come from the API's `rating` field,
+                        which reads the stored ticket_ratings row — so
+                        ratings left before this change render too. */}
+                    {event.type === 'RATED' &&
+                      (event.rating ? (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          Resolution rated
+                          <RatingStars score={event.rating.score} />
+                        </span>
+                      ) : (
+                        'Resolution rated'
+                      ))}
                     {event.type === 'ATTACHMENT_ADDED' && 'Photo added'}
                     {event.type === 'DUE_DATE_CHANGED' && 'Target date changed'}
                     {/* toName is denormalised onto the event — from/to hold
@@ -275,13 +376,24 @@ export default function TicketDetail() {
                   {/* The note a rep leaves with a status change is the
                       "why". It was being stored and never displayed. */}
                   {event.metadata?.note && (
-                    <p className="mt-1 border-l-2 border-slate-200 pl-2 text-sm italic text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                    <p className="user-text mt-1 border-l-2 border-slate-200 pl-2 text-sm italic text-slate-600 dark:border-slate-800 dark:text-slate-400">
                       {event.metadata.note}
                     </p>
                   )}
 
+                  {/* The feedback text that came with the rating. Only when
+                      one was actually left — an empty quote block reads as a
+                      rendering fault. */}
+                  {event.type === 'RATED' && event.rating?.comment && (
+                    <p className="user-text mt-1 border-l-2 border-amber-300 pl-2 text-sm italic text-slate-600 dark:border-amber-500/40 dark:text-slate-400">
+                      {event.rating.comment}
+                    </p>
+                  )}
+
                   <p className="text-xs text-slate-400 dark:text-slate-500">
-                    {event.actor?.fullName ?? 'System'} · {timeAgo(event.createdAt)}
+                    <UserName user={event.actor} fallback="System" />
+                    {' · '}
+                    {timeAgo(event.createdAt)}
                   </p>
                 </div>
               </li>
@@ -310,30 +422,96 @@ export default function TicketDetail() {
               }`}
             >
               <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium text-slate-800 dark:text-slate-100">
-                  {c.author?.fullName ?? 'Anonymous'}
-                </span>
-                {c.author?.role && c.author.role !== 'STUDENT' && (
-                  <Badge className="border-[#006633]/20 bg-[#006633]/10 text-[#006633]">
-                    {c.author.role === 'ADMIN' ? 'Admin' : 'SRC Rep'}
-                  </Badge>
-                )}
+                {/* One component for the name and its verification badge.
+                    Replaces a hand-rolled role pill that labelled every
+                    non-ADMIN staff member "SRC Rep", including SUPER_ADMIN. */}
+                <UserName
+                  user={c.author}
+                  showRoleLabel
+                  className="font-medium text-slate-800 dark:text-slate-100"
+                />
                 {c.isInternal && (
                   <Badge className="border-amber-300 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                     <Lock size={10} className="mr-1" />
                     Internal
                   </Badge>
                 )}
+                {/* Moderation state was already being sent to a comment's
+                    own author and never rendered, so a comment held for
+                    review looked identical to one nobody had replied to. */}
+                {c.moderationStatus === 'PENDING' && (
+                  <Badge className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+                    Under review
+                  </Badge>
+                )}
+                {c.moderationStatus === 'REJECTED' && (
+                  <Badge className="border-red-300 bg-red-50 text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+                    Removed by moderator
+                  </Badge>
+                )}
                 <time className="ml-auto text-slate-400 dark:text-slate-500" dateTime={c.createdAt}>
                   {timeAgo(c.createdAt)}
+                  {c.isEdited && ' · edited'}
                 </time>
               </div>
-              <p className="whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{c.body}</p>
+              {/* `user-text` carries whitespace-pre-wrap plus
+                  overflow-wrap:anywhere — a pasted URL used to widen the
+                  page and take the whole layout off-centre with it. */}
+              <p className="user-text text-sm text-slate-700 dark:text-slate-300">{c.body}</p>
+
+              {/* Keyed on the window as well as the id so a refetch that
+                  returns a new remaining time restarts the countdown from
+                  the server's value rather than continuing from a stale one. */}
+              <div className="mt-2 flex justify-end">
+                <CommentDeleteButton
+                  key={`${c.id}:${c.deleteWindowMs ?? 'none'}`}
+                  comment={c}
+                  onDelete={handleDeleteComment}
+                />
+              </div>
             </li>
           ))}
         </ul>
 
-        {isAuthenticated ? (
+        {/*
+          Comment box, or the reason there isn't one.
+
+          Three states, in the order they are checked:
+            1. not signed in           → sign-in prompt (unchanged)
+            2. thread closed by status → explanation, no box
+            3. otherwise               → the form
+
+          `commentsClosed` and its reason both come from the API, which
+          decides them per-viewer: a resolved report is closed to the
+          reporter and still open to staff. Deriving that here from
+          `ticket.status` would duplicate a role-dependent rule in React and
+          guarantee the two drift.
+        */}
+        {!isAuthenticated ? (
+          <p className="flex items-center gap-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>
+              <Link to="/login" className="font-medium text-[#006633] hover:underline">
+                Sign in
+              </Link>{' '}
+              to join the discussion.
+            </span>
+          </p>
+        ) : ticket.commentsClosed ? (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400"
+          >
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#006633] dark:text-green-400" />
+            <div>
+              <p className="font-medium text-slate-700 dark:text-slate-300">Comments are closed</p>
+              <p className="mt-0.5">
+                {ticket.commentsClosedReason ??
+                  'This report has been resolved, so the discussion is now closed.'}
+              </p>
+            </div>
+          </div>
+        ) : (
           <form onSubmit={handleComment} className="space-y-3">
             <label htmlFor="comment" className="sr-only">
               Add a comment
@@ -343,11 +521,12 @@ export default function TicketDetail() {
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               rows={3}
+              maxLength={2000}
               placeholder="Add an update or ask a question…"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500"
             />
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               {isStaff ? (
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
                   <input
@@ -365,21 +544,13 @@ export default function TicketDetail() {
               <button
                 type="submit"
                 disabled={posting || !comment.trim()}
-                className="flex items-center gap-2 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+                className="flex shrink-0 items-center gap-2 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
               >
                 {posting ? <Spinner size="sm" /> : <Send size={14} />}
                 Post
               </button>
             </div>
           </form>
-        ) : (
-          <p className="flex items-center gap-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-400">
-            <AlertCircle size={16} />
-            <Link to="/login" className="font-medium text-[#006633] hover:underline">
-              Sign in
-            </Link>
-            to join the discussion.
-          </p>
         )}
       </section>
     </div>

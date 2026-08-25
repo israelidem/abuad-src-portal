@@ -11,11 +11,12 @@
 
 import { getSettings } from '../services/settingsService.js';
 import { optionalAuth } from './auth.js';
+import { STAFF_ROLES } from '../config/roles.js';
 
 const WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 /** Staff need to keep working during maintenance — that's the point of it. */
-const EXEMPT_ROLES = new Set(['REP', 'ADMIN', 'SUPER_ADMIN']);
+const EXEMPT_ROLES = new Set(STAFF_ROLES);
 
 /**
  * Paths that must keep working even for students, or maintenance mode

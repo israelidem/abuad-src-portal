@@ -16,6 +16,7 @@ import { requireAuth, requireStaff, optionalAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { notifyMany } from '../services/pushService.js';
 import { logger } from '../lib/logger.js';
+import { isStaffRole } from '../config/roles.js';
 
 const router = express.Router();
 
@@ -107,7 +108,9 @@ router.get(
   '/',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const isStaff = ['REP', 'ADMIN', 'SUPER_ADMIN'].includes(req.user?.role);
+    // Was an inline role array, which is how DEV would have been missed
+    // here while working everywhere else. config/roles.js is the one list.
+    const isStaff = isStaffRole(req.user);
     const includeDrafts = isStaff && req.query.includeDrafts === 'true';
 
     const announcements = await prisma.announcement.findMany({

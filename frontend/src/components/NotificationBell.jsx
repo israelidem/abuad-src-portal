@@ -34,6 +34,29 @@ export default function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const buttonRef = useRef(null);
+
+  /**
+   * Where the mobile panel's top edge goes, in viewport pixels.
+   *
+   * Measured rather than hardcoded. The panel is `position: fixed` below
+   * `sm` so that its horizontal gutters are relative to the viewport
+   * instead of to this button (see the panel's own comment), and a fixed
+   * element cannot express "just below my trigger" in CSS. A constant like
+   * `top-16` would be wrong the moment anything changes the header's
+   * height — and something does: the maintenance banner renders above it,
+   * and the header grows when the mobile nav is expanded.
+   *
+   * Recomputed on open and on resize/orientation change. Not on scroll: the
+   * header is `sticky top-0`, so while the panel is open its trigger does
+   * not move.
+   */
+  const [panelTop, setPanelTop] = useState(0);
+
+  const measure = useCallback(() => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) setPanelTop(Math.round(rect.bottom + 8));
+  }, []);
 
   const load = useCallback(async (signal) => {
     try {
@@ -114,6 +137,34 @@ export default function NotificationBell() {
     };
   }, [open]);
 
+  /**
+   * Keep the mobile panel under its trigger across viewport changes.
+   *
+   * Rotating a phone with the panel open changes the header height (and on
+   * iOS, the safe-area inset), so a measurement taken at open time goes
+   * stale. Only listened to while open — there is nothing to reposition
+   * otherwise.
+   */
+  useEffect(() => {
+    if (!open) return undefined;
+
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, [open, measure]);
+
+  const toggle = () => {
+    // Measured before the state flip so the panel's first paint is already
+    // in the right place. Measuring in an effect after it renders would show
+    // it at top: 0 for one frame, which reads as a jump.
+    if (!open) measure();
+    setOpen((v) => !v);
+  };
+
   const markAll = async () => {
     // Optimistic: the badge should clear the instant it's clicked.
     setUnread(0);
@@ -139,8 +190,9 @@ export default function NotificationBell() {
   return (
     <div ref={wrapRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         // min-h/min-w 44px: the icon is 18px and p-2 gave a ~34px target,
         // below the 44px minimum that makes a control reliably tappable
         // with a thumb. Desktop is unaffected — the box was already
@@ -163,17 +215,52 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        // Width is viewport-relative below sm. A fixed w-80 (320px) is
-        // exactly the width of the smallest phones in use, so with the
-        // header's px-4 the panel was clipped at the screen edge and the
-        // right-hand side of every notification was unreadable.
+        /*
+          Positioning — why this is not `absolute right-0 w-[calc(100vw-2rem)]`.
+
+          `w-[calc(100vw-2rem)]` assumed the panel's right edge sits 1rem
+          from the right of the screen, which is true of the *header*, not of
+          this button. In the mobile header the bell is followed by the
+          hamburger (44px) and a 4px gap, so `right-0` anchored the panel
+          44+4+16 = 64px in from the viewport edge while still sizing it to
+          the full viewport minus 32px. Left edge = (W-64) - (W-32) = -32px:
+          the panel hung 32px off the left of the screen, clipping the start
+          of every notification, and left a 64px gap on the right. That is
+          the reported drift, and no width value fixes it because the anchor
+          itself is wrong.
+
+          Two anchors are needed, so there are two positioning modes:
+
+            below `sm`  `fixed` against the viewport with `inset-x-3`, so
+                        both gutters are equal at any width and the panel
+                        cannot depend on where in the header the button
+                        happens to sit. `top` comes from a measurement of
+                        the button, published as a CSS custom property —
+                        see `panelTop` below. Hardcoding a header height
+                        would break the moment the maintenance banner
+                        appears above it.
+
+            `sm` and up `absolute` again, anchored to the button as before.
+                        `sm:top-auto` releases the fixed offset so the
+                        custom property is ignored, and `mt-2` restores the
+                        original 8px gap.
+
+          A CSS custom property rather than an inline `top`: an inline style
+          would outrank `sm:top-auto` and leave the desktop panel pinned to
+          a stale measurement.
+
+          `max-h`/`overscroll-contain` stop the panel growing past the
+          viewport on a short screen and stop a scroll gesture inside the
+          list from scrolling the page behind it.
+        */
         <div
           role="region"
           aria-label="Notifications"
-          className="absolute right-0 z-50 mt-2 w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg sm:w-80 dark:border-slate-800 dark:bg-slate-900"
+          style={{ '--bell-top': `${panelTop}px` }}
+          className="fixed inset-x-3 top-[var(--bell-top)] z-50 flex max-h-[min(28rem,70vh)] flex-col overflow-hidden overscroll-contain rounded-xl border border-slate-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 dark:border-slate-800 dark:bg-slate-900"
         >
 
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</h2>
             {unread > 0 && (
               <button
@@ -192,7 +279,7 @@ export default function NotificationBell() {
               Nothing yet. Updates on your reports will show up here.
             </p>
           ) : (
-            <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+            <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
               {items.map((n) => (
                 <li key={n.id}>
                   <Link
@@ -209,9 +296,12 @@ export default function NotificationBell() {
                           aria-hidden="true"
                         />
                       )}
-                      {n.title}
+                      {/* break-words: notification titles carry ticket
+                          numbers and pasted text, and one long token would
+                          otherwise widen the panel past its own box. */}
+                      <span className="min-w-0 break-words">{n.title}</span>
                     </p>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{n.body}</p>
+                    <p className="mt-0.5 line-clamp-2 break-words text-xs text-slate-600 dark:text-slate-400">{n.body}</p>
                     <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">{timeAgo(n.createdAt)}</p>
                   </Link>
                 </li>

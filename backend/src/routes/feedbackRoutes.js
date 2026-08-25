@@ -143,14 +143,19 @@ router.post(
     /**
      * Audited so a deleted or edited report leaves a trace, and so a user
      * who floods the queue can be identified after the fact.
+     *
+     * Positional signature — (req, action, entityType, entityId, metadata) —
+     * matching auditService.js and every call in adminRoutes.js. This was
+     * previously called with a single object literal, so `req` was that
+     * object: `action` came through as undefined, the Prisma create failed
+     * on a NOT NULL column, and the service's own catch swallowed it. The
+     * result was that no feedback submission has ever produced an audit
+     * row, silently. Actor and IP are read off `req`, so passing them in
+     * the metadata was also redundant.
      */
-    await recordAudit({
-      actorId: req.user.id,
-      action: 'FEEDBACK_SUBMITTED',
-      entityType: 'PortalFeedback',
-      entityId: feedback.id,
-      metadata: { category, autoFlagged: verdict.flagged },
-      ipAddress: req.ip,
+    await recordAudit(req, 'feedback.submitted', 'PortalFeedback', feedback.id, {
+      category,
+      autoFlagged: verdict.flagged,
     });
 
     res.status(201).json({ feedback });
@@ -209,8 +214,8 @@ router.get(
     const items = await prisma.portalFeedback.findMany({
       where,
       include: {
-        user: { select: { id: true, fullName: true, email: true } },
-        resolvedBy: { select: { id: true, fullName: true } },
+        user: { select: { id: true, fullName: true, email: true, role: true } },
+        resolvedBy: { select: { id: true, fullName: true, role: true } },
       },
       orderBy: { createdAt: 'desc' },
       // +1 to detect a further page without a second COUNT query.
@@ -292,22 +297,16 @@ router.patch(
       where: { id },
       data,
       include: {
-        user: { select: { id: true, fullName: true, email: true } },
-        resolvedBy: { select: { id: true, fullName: true } },
+        user: { select: { id: true, fullName: true, email: true, role: true } },
+        resolvedBy: { select: { id: true, fullName: true, role: true } },
       },
     });
 
-    await recordAudit({
-      actorId: req.user.id,
-      action: 'FEEDBACK_UPDATED',
-      entityType: 'PortalFeedback',
-      entityId: id,
-      metadata: {
-        fromStatus: existing.status,
-        toStatus: status ?? existing.status,
-        notesChanged: adminNotes !== undefined,
-      },
-      ipAddress: req.ip,
+    // Positional signature, for the same reason as the submit route above.
+    await recordAudit(req, 'feedback.updated', 'PortalFeedback', id, {
+      fromStatus: existing.status,
+      toStatus: status ?? existing.status,
+      notesChanged: adminNotes !== undefined,
     });
 
     res.json({ feedback: updated });
@@ -518,7 +517,7 @@ router.get(
         promptRound: true,
         appVersion: true,
         createdAt: true,
-        user: { select: { id: true, fullName: true, email: true } },
+        user: { select: { id: true, fullName: true, email: true, role: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: limit + 1,

@@ -17,6 +17,7 @@
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { logger } from '../lib/logger.js';
+import { isStaffRole, isAdminRole } from '../config/roles.js';
 
 /** Hours to resolve, by urgency. Drives the SLA countdown and overdue flag. */
 const SLA_HOURS = {
@@ -24,6 +25,31 @@ const SLA_HOURS = {
   MEDIUM: 72,
   LOW: 168, // one week
 };
+
+/**
+ * How long a student keeps the ability to delete their own comment.
+ *
+ * Exported because the route enforces it and the serialiser reports the
+ * remaining time from it; two copies of "30 minutes" would eventually
+ * disagree and the UI would offer a button the API refuses.
+ *
+ * Measured from the row's `created_at`, which is a database default — the
+ * client never supplies it, so the window cannot be extended by sending a
+ * different timestamp.
+ */
+export const COMMENT_DELETE_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * Ticket states in which the public comment thread is closed to students.
+ *
+ * RESOLVED and CLOSED, deliberately by name rather than "not open": the
+ * list is tied to specific statuses so that adding a future state
+ * (ESCALATED, say) does not silently close discussion on it.
+ *
+ * REOPENED is *not* here. A reopened ticket is live again, and the whole
+ * point of reopening is that the conversation continues.
+ */
+const COMMENTS_CLOSED_STATUSES = ['RESOLVED', 'CLOSED'];
 
 export const calculateDueDate = (urgency, from = new Date()) => {
   const hours = SLA_HOURS[urgency] ?? SLA_HOURS.MEDIUM;
@@ -37,9 +63,8 @@ export const calculateDueDate = (urgency, from = new Date()) => {
  * fields on a shared endpoint. Keep this as the single definition — a
  * second copy is how a new role gets missed in one place.
  */
-/** SUPER_ADMIN outranks ADMIN, so it counts as staff everywhere ADMIN does. */
-export const isStaffUser = (user) =>
-  user?.role === 'REP' || user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+/** Delegates to config/roles.js, which ranks SUPER_ADMIN and DEV above ADMIN. */
+export const isStaffUser = isStaffRole;
 
 const isStaff = isStaffUser;
 
@@ -82,8 +107,8 @@ export const canViewTicket = (ticket, user) => {
  * once staff have engaged, the record needs to stay stable.
  * Admins can always edit.
  */
-/** ADMIN and above — SUPER_ADMIN must never have fewer rights than ADMIN. */
-const isAdminUser = (user) => user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+/** ADMIN and above — SUPER_ADMIN and DEV must never have fewer rights than ADMIN. */
+const isAdminUser = isAdminRole;
 
 export const canEditTicket = (ticket, user) => {
   if (!user) return false;
@@ -96,6 +121,100 @@ export const canDeleteTicket = (ticket, user) => {
   if (!user) return false;
   if (isAdminUser(user)) return true;
   return ticket.authorId === user.id && ticket.status === 'PENDING';
+};
+
+/**
+ * Why a student may not comment on this ticket, or null if they may.
+ *
+ * Returns the message rather than a boolean so the route and the
+ * serialiser produce identical wording — the API's 409 body and the
+ * notice rendered in place of the comment box are the same string, which
+ * is what stops "the button vanished with no explanation".
+ *
+ * Two distinct rules, in order of precedence:
+ *
+ *   CLOSED   — nobody comments, staff included. That was the behaviour
+ *              before this change and is preserved: a closed ticket is
+ *              finished, and reopening is the documented way back in.
+ *
+ *   RESOLVED — the thread closes for students only. Staff keep the
+ *              ability to post, because they still need to attach an
+ *              internal note or answer a rating that came in afterwards,
+ *              and removing that would be a regression in their workflow
+ *              that nothing in the requirement asked for.
+ *
+ * Deliberately keyed on `status`, not on `resolvedAt` or "is it not
+ * pending": the status column is the one thing the transition state
+ * machine guarantees is correct.
+ */
+export const commentClosureReason = (ticket, user) => {
+  if (!ticket) return 'Ticket not found.';
+
+  if (ticket.status === 'CLOSED') {
+    return 'This report is closed. Reopen it to continue the discussion.';
+  }
+
+  if (ticket.status === 'RESOLVED' && !isStaff(user)) {
+    return 'This report has been resolved, so comments are now closed. Reopen it if the problem is still there.';
+  }
+
+  return null;
+};
+
+/**
+ * Whether this viewer may post a comment right now.
+ *
+ * Signed out is a separate case from "the thread is closed" and the UI
+ * shows different copy for each, so both are reported.
+ */
+export const canCommentOnTicket = (ticket, user) =>
+  Boolean(user) && commentClosureReason(ticket, user) === null;
+
+/**
+ * Milliseconds of deletion window left on a comment, from the server's
+ * clock.
+ *
+ * Follows the pattern established by `editWindowMs` on announcements: the
+ * server sends the *remaining duration*, never the deadline. A client that
+ * computed `createdAt + 30 minutes` itself would be wrong by however far
+ * the device clock has drifted, and would then offer a delete button the
+ * API rejects — or hide one that would still have worked.
+ *
+ * Staff are reported as having an open-ended window (Infinity is not JSON,
+ * so `null` means "no limit") because their permission comes from
+ * moderation rights, not from recency.
+ */
+export const commentDeleteWindowRemaining = (comment, viewer, now = Date.now()) => {
+  if (!comment || !viewer) return 0;
+  if (isStaff(viewer)) return null;
+  if (comment.authorId !== viewer.id) return 0;
+
+  const created = new Date(comment.createdAt).getTime();
+  if (!Number.isFinite(created)) return 0;
+
+  return Math.max(0, COMMENT_DELETE_WINDOW_MS - (now - created));
+};
+
+/**
+ * Whether this viewer may delete this comment.
+ *
+ * The authority for this is the DELETE route, which re-derives it from the
+ * database row on every request. This function exists so the UI can render
+ * the right control, and is written to give the same answer.
+ */
+export const canDeleteComment = (comment, viewer, now = Date.now()) => {
+  if (!comment || !viewer) return false;
+  if (comment.deletedAt) return false;
+
+  // Staff moderation rights are unchanged by this feature: they were able
+  // to remove any comment before and still are.
+  if (isStaff(viewer)) return true;
+
+  // Students: own comment only, inside the window. Ownership first, so a
+  // student can never learn anything about someone else's comment age.
+  if (comment.authorId !== viewer.id) return false;
+
+  return commentDeleteWindowRemaining(comment, viewer, now) > 0;
 };
 
 /** What Prisma should select for an author, when identity is shown at all. */
@@ -113,6 +232,22 @@ export const ticketInclude = {
   departmentRef: { select: { id: true, name: true, slug: true } },
   attachments: {
     select: { id: true, storagePath: true, thumbPath: true, mimeType: true, sizeBytes: true },
+  },
+  /**
+   * The resolution rating, if one has been left.
+   *
+   * Included on the ticket read because the client has to know whether to
+   * ask for it, and the only trustworthy answer to "has this student
+   * already rated?" is the row itself. It was previously never selected,
+   * so `ticket.rating` was permanently undefined — which is why the
+   * rating form reappeared after every refresh even though the API was
+   * correctly refusing the second submission with a 409.
+   *
+   * `_count` cannot substitute: the score and comment are also needed, to
+   * render the rating back on the timeline.
+   */
+  rating: {
+    select: { id: true, score: true, comment: true, userId: true, createdAt: true },
   },
   _count: { select: { comments: true, votes: true } },
 };
@@ -176,16 +311,60 @@ export const serialiseTicket = (ticket, viewer = null, { hasVoted = null } = {})
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
 
+    /**
+     * Whether the comment thread accepts new posts, and why not.
+     *
+     * Sent as state rather than left for the client to derive from
+     * `status`, because the rule differs by role — a resolved ticket is
+     * closed to the reporter and open to staff — and duplicating that in
+     * React is how the two drift apart. The API is the authority; this is
+     * the same decision it will make when the POST arrives.
+     */
+    commentsClosed: commentClosureReason(ticket, viewer) !== null,
+    commentsClosedReason: commentClosureReason(ticket, viewer),
+
     // Lets the client render the right controls without duplicating rules
     permissions: {
       canEdit: canEditTicket(ticket, viewer),
       canDelete: canDeleteTicket(ticket, viewer),
       canManage: viewerIsStaff,
-      canComment: Boolean(viewer),
+      // Was `Boolean(viewer)`, which reported "you can comment" on
+      // resolved and closed tickets and left the form enabled until the
+      // POST came back rejected.
+      canComment: canCommentOnTicket(ticket, viewer),
     },
   };
 
   if (hasVoted !== null) base.hasVoted = hasVoted;
+
+  /**
+   * Resolution rating.
+   *
+   * Exposed to the reporter (so the prompt is never shown twice) and to
+   * staff (so they can see the feedback on work they did). Withheld from
+   * uninvolved viewers on the *ticket* payload — the timeline is the place
+   * this is published, and it goes through serialiseEvent, which applies
+   * the anonymity rules.
+   *
+   * `null` rather than absent when unrated, so the client can distinguish
+   * "not rated" from "not told".
+   */
+  if (viewerIsAuthor || viewerIsStaff) {
+    base.rating = ticket.rating
+      ? {
+          score: ticket.rating.score,
+          comment: ticket.rating.comment ?? null,
+          createdAt: ticket.rating.createdAt,
+        }
+      : null;
+
+    // Derived server-side for the same reason as canComment: the rules
+    // (reporter only, resolved only, once only) live in one place.
+    base.permissions.canRate =
+      viewerIsAuthor &&
+      COMMENTS_CLOSED_STATUSES.includes(ticket.status) &&
+      !ticket.rating;
+  }
 
   // Flag reason is an internal moderation note
   if (viewerIsStaff) {
@@ -206,11 +385,12 @@ export const serialiseTicket = (ticket, viewer = null, { hasVoted = null } = {})
 };
 
 /** Internal comments are stripped for anyone who isn't staff. */
-export const serialiseComment = (comment, viewer = null) => {
+export const serialiseComment = (comment, viewer = null, { now = Date.now() } = {}) => {
   if (!comment) return null;
 
   const viewerIsStaff = isStaff(viewer);
   const isOwnComment = viewer?.id === comment.authorId;
+  const deleteWindowMs = commentDeleteWindowRemaining(comment, viewer, now);
 
   return {
     id: comment.id,
@@ -242,9 +422,26 @@ export const serialiseComment = (comment, viewer = null) => {
         ? { moderationStatus: comment.moderationStatus, isHidden: comment.isHidden ?? false }
         : {}),
 
+    /**
+     * Remaining deletion window, in milliseconds.
+     *
+     * `null` means no limit (staff). `0` means the window has closed, or
+     * the viewer never had one. A duration rather than a deadline so a
+     * skewed device clock cannot disagree with the server about whether
+     * the button should be there — same reasoning as `editWindowMs` on
+     * announcements.
+     *
+     * Only sent to someone who could act on it; there is no reason for a
+     * third party to learn how long is left on someone else's comment.
+     */
+    ...(isOwnComment || viewerIsStaff ? { deleteWindowMs } : {}),
+
     permissions: {
       canEdit: isOwnComment || isAdminUser(viewer),
-      canDelete: isOwnComment || viewerIsStaff,
+      // Was `isOwnComment || viewerIsStaff`, with no time limit — a student
+      // could delete a comment from any point in the past. Now derived
+      // from the same helper the DELETE route enforces with.
+      canDelete: canDeleteComment(comment, viewer, now),
     },
   };
 };
@@ -253,19 +450,56 @@ export const serialiseComment = (comment, viewer = null) => {
 /**
  * Timeline entry. Actors are always shown — staff actions are
  * accountable — but an anonymous author's own CREATED event is masked.
+ *
+ * `rating` is the ticket's stored TicketRating row, passed in by the
+ * timeline route. RATED events carry the score in `toValue` but have never
+ * carried the comment, so the text is read back from the rating record
+ * itself rather than duplicated onto the event. That also means every
+ * rating already in the database renders correctly, including ones left
+ * before this code existed — the data was there, nothing was reading it.
  */
-export const serialiseEvent = (event, ticket) => ({
-  id: event.id,
-  type: event.type,
-  from: event.fromValue,
-  to: event.toValue,
-  metadata: event.metadata ?? null,
-  actor:
-    ticket?.isAnonymous && event.actorId === ticket.authorId
-      ? null
-      : event.actor ?? null,
-  createdAt: event.createdAt,
-});
+export const serialiseEvent = (event, ticket, rating = null) => {
+  const base = {
+    id: event.id,
+    type: event.type,
+    from: event.fromValue,
+    to: event.toValue,
+    metadata: event.metadata ?? null,
+    actor:
+      ticket?.isAnonymous && event.actorId === ticket.authorId
+        ? null
+        : event.actor ?? null,
+    createdAt: event.createdAt,
+  };
+
+  if (event.type !== 'RATED') return base;
+
+  /**
+   * Score resolution order: the event's own metadata (written by newer
+   * submissions), then `toValue` (every historical row), then the rating
+   * record. Falling through rather than picking one keeps rows written by
+   * any version of this code renderable.
+   */
+  const score =
+    Number(event.metadata?.score) ||
+    Number(event.toValue) ||
+    rating?.score ||
+    null;
+
+  return {
+    ...base,
+    rating: score
+      ? {
+          score,
+          // The event metadata copy wins when present, because a future
+          // edit to the rating should not silently rewrite what the
+          // timeline said at the time. Falls back to the live record for
+          // historical events, which is the only place the text exists.
+          comment: event.metadata?.comment ?? rating?.comment ?? null,
+        }
+      : null,
+  };
+};
 
 /** Records a timeline entry. Never throws — an audit failure must not fail the action. */
 export const recordEvent = async (client, { ticketId, actorId, type, from, to, metadata }) => {

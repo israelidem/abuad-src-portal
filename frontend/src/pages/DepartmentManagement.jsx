@@ -180,7 +180,7 @@ export default function DepartmentManagement() {
     }`;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className="mx-auto max-w-4xl py-8">
       <div className="mb-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-white">
           <Building2 size={22} className="text-[#006633]" />

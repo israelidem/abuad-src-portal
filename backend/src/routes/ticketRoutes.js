@@ -45,6 +45,9 @@ import {
   assertValidTransition,
   canEditTicket,
   canDeleteTicket,
+  canDeleteComment,
+  commentClosureReason,
+  COMMENT_DELETE_WINDOW_MS,
   isStaffUser,
   ticketInclude,
   authorSelect,
@@ -294,7 +297,24 @@ router.get(
   asyncHandler(async (req, res) => {
     const viewer = req.user ?? null;
     const ticket = await getTicketOrThrow(req.params.id, viewer, {
-      include: { author: { select: { id: true } } },
+      include: {
+        author: { select: { id: true } },
+        /**
+         * The resolution rating, joined so a RATED event can render the
+         * score *and* the comment the student left with it.
+         *
+         * The timeline previously said only "Resolution rated" because the
+         * event row carries the score in `to_value` and has never carried
+         * the text. The text has always existed, in ticket_ratings — it was
+         * simply never read back. Joining it here exposes the record that
+         * already exists rather than writing a second copy onto the event,
+         * so every rating ever left renders, not just new ones.
+         *
+         * One row per ticket (ticket_id is unique on ticket_ratings), so
+         * this is a join, not an N+1.
+         */
+        rating: { select: { score: true, comment: true } },
+      },
     });
 
     const events = await prisma.ticketEvent.findMany({
@@ -303,7 +323,7 @@ router.get(
       orderBy: { createdAt: 'asc' },
     });
 
-    res.json({ events: events.map((e) => serialiseEvent(e, ticket)) });
+    res.json({ events: events.map((e) => serialiseEvent(e, ticket, ticket.rating ?? null)) });
   })
 );
 
@@ -612,6 +632,15 @@ router.get(
     const comments = await prisma.ticketComment.findMany({
       where: {
         ticketId: ticket.id,
+        // Soft-deleted comments leave the thread for everyone, staff
+        // included. The row is retained for the audit trail and is still
+        // reachable from the moderation queue; putting it back in the
+        // thread would defeat the deletion the author asked for.
+        //
+        // Filtered in the query, not in JS, for the same reason as the
+        // hidden-comment rule below: a body that never leaves the database
+        // cannot be leaked by a later refactor that forgets to drop it.
+        deletedAt: null,
         ...(staff
           ? {}
           : {
@@ -634,7 +663,25 @@ router.get(
       take: 200,
     });
 
-    res.json({ comments: comments.map((c) => serialiseComment(c, viewer)) });
+    // One timestamp for the whole page, so two comments posted in the same
+    // second cannot report deletion windows that differ by a few
+    // milliseconds purely because of where they landed in the loop.
+    const now = Date.now();
+
+    res.json({
+      comments: comments.map((c) => serialiseComment(c, viewer, { now })),
+      /**
+       * Thread state, alongside the comments.
+       *
+       * The client already has this on the ticket payload, but the two
+       * endpoints are fetched in parallel and either can fail on its own.
+       * Returning it here means the comments section can render the right
+       * state from its own response rather than depending on the other
+       * request having succeeded.
+       */
+      commentsClosed: commentClosureReason(ticket, viewer) !== null,
+      commentsClosedReason: commentClosureReason(ticket, viewer),
+    });
 
   })
 );
@@ -655,9 +702,23 @@ router.post(
       include: { author: { select: { id: true } } },
     });
 
-    if (ticket.status === 'CLOSED') {
-      throw new ApiError(400, 'This ticket is closed. Reopen it to continue the discussion.');
-    }
+    /**
+     * The comment thread closes when the issue is resolved.
+     *
+     * Enforced here, not only in the UI. Hiding the form stops the honest
+     * case; this stops `curl -X POST .../comments` on a resolved ticket,
+     * which is the case the requirement actually asks about.
+     *
+     * 409 rather than 400: nothing is wrong with the request, the resource
+     * is in a state that does not accept it — and the client distinguishes
+     * the two (a 409 refreshes the ticket to pick up the new status, a 400
+     * is shown as a validation error).
+     *
+     * The rule itself lives in ticketService.commentClosureReason so this
+     * route and serialiseTicket can never disagree about who may post.
+     */
+    const closed = commentClosureReason(ticket, req.user);
+    if (closed) throw new ApiError(409, closed);
 
     // isInternal is staff-only regardless of what the client sends
     const staff = isStaffUser(req.user);
@@ -753,9 +814,33 @@ router.patch(
     if (!comment || comment.ticketId !== req.params.id) {
       throw new ApiError(404, 'Comment not found.');
     }
+    // A soft-deleted comment is gone as far as the thread is concerned.
+    // Without this check the author could edit a removed comment and, since
+    // nothing clears `deletedAt`, quietly keep a hidden row up to date —
+    // and a staff-removed comment could be rewritten by its author.
+    if (comment.deletedAt) throw new ApiError(404, 'Comment not found.');
+
     if (comment.authorId !== req.user.id) {
       throw new ApiError(403, 'You can only edit your own comments.');
     }
+
+    /**
+     * Editing is subject to the same closure rule as posting.
+     *
+     * Without this, "comments are closed on resolved reports" is
+     * bypassable in one step: post something before resolution, then edit
+     * the new content in afterwards. The thread would still be growing,
+     * just through a different verb.
+     *
+     * Loaded here rather than passed down because the PATCH route did not
+     * previously need the ticket at all.
+     */
+    const ticket = await prisma.ticket.findUnique({
+      where: { id: comment.ticketId },
+      select: { id: true, status: true },
+    });
+    const closed = commentClosureReason(ticket, req.user);
+    if (closed) throw new ApiError(409, closed);
 
     // Re-moderate on edit. This closes the obvious bypass: post something
     // innocuous, let it through, then edit in the abuse. Without this the
@@ -793,27 +878,122 @@ router.patch(
 );
 
 
-/** DELETE /api/tickets/:id/comments/:commentId — author or staff. */
+/**
+ * DELETE /api/tickets/:id/comments/:commentId
+ *
+ * Soft delete. Two callers, two different rules:
+ *
+ *   the author — own comment only, and only within
+ *                COMMENT_DELETE_WINDOW_MS (30 minutes) of posting it. Long
+ *                enough to retract something said in frustration, short
+ *                enough that a thread staff have already acted on cannot
+ *                be rewritten from under them.
+ *
+ *   staff      — unchanged from before this feature. Their authority comes
+ *                from moderation rights, not recency, so no time limit
+ *                applies. This is deliberately *not* extended to students:
+ *                the ownership test runs first and independently.
+ *
+ * Why soft: `moderation_actions` rows hang off the comment, and a comment
+ * that has been reported is evidence. Hard-deleting it destroyed the trail
+ * that an appeal would be judged on, and also handed the author a way to
+ * make a flagged comment disappear from the queue entirely.
+ *
+ * The window is measured from `created_at`, which is a database default,
+ * against the server's clock. The client supplies neither, so there is no
+ * timestamp to tamper with — sending a forged `createdAt` or a system clock
+ * set to last week changes nothing.
+ */
 router.delete(
   '/:id/comments/:commentId',
   requireAuth,
+  // Same budget as the other comment verbs. Without a limiter, probing the
+  // 30-minute boundary is an unmetered way to hammer the endpoint.
+  commentLimiter,
   asyncHandler(async (req, res) => {
     const comment = await prisma.ticketComment.findUnique({
       where: { id: req.params.commentId },
+      select: {
+        id: true,
+        ticketId: true,
+        authorId: true,
+        body: true,
+        isInternal: true,
+        createdAt: true,
+        deletedAt: true,
+        moderationStatus: true,
+      },
     });
 
     if (!comment || comment.ticketId !== req.params.id) {
       throw new ApiError(404, 'Comment not found.');
     }
 
+    // Already gone. 404 rather than 200 so a double-submit is
+    // distinguishable in the logs, and idempotent from the client's point
+    // of view either way — the comment is absent after both.
+    if (comment.deletedAt) throw new ApiError(404, 'Comment not found.');
+
     const staff = isStaffUser(req.user);
-    if (comment.authorId !== req.user.id && !staff) {
+    const isOwn = comment.authorId === req.user.id;
+
+    // Ownership before timing. A student probing someone else's comment id
+    // must not be able to tell "not yours" from "too late" — both are the
+    // same refusal.
+    if (!isOwn && !staff) {
       throw new ApiError(403, 'You can only delete your own comments.');
     }
 
-    await prisma.ticketComment.delete({ where: { id: comment.id } });
+    /**
+     * The window check, taken from the server clock at the moment of the
+     * request.
+     *
+     * The race at the boundary resolves in the database's favour by
+     * construction: this is a single read-then-conditional-write, and the
+     * write below is guarded by `deletedAt: null` so two requests arriving
+     * either side of the deadline cannot both succeed.
+     */
+    const now = Date.now();
+    if (!canDeleteComment(comment, req.user, now)) {
+      const minutes = Math.round(COMMENT_DELETE_WINDOW_MS / 60000);
+      throw new ApiError(
+        403,
+        `Comments can only be deleted within ${minutes} minutes of posting. This one is older than that.`
+      );
+    }
 
-    res.json({ message: 'Comment deleted.' });
+    /**
+     * Conditional update: `deletedAt: null` in the WHERE makes this a
+     * compare-and-set. If a concurrent request won, `updateMany` reports
+     * zero rows and this one reports the comment as already gone rather
+     * than overwriting who deleted it and when.
+     */
+    const { count } = await prisma.ticketComment.updateMany({
+      where: { id: comment.id, deletedAt: null },
+      data: { deletedAt: new Date(), deletedById: req.user.id },
+    });
+
+    if (count === 0) throw new ApiError(404, 'Comment not found.');
+
+    /**
+     * Moderation history. Written after the update, best-effort, matching
+     * every other call to this service: losing the history entry must not
+     * fail the deletion the user asked for.
+     *
+     * `actorRole` is denormalised by the service, so a later role change
+     * does not rewrite what this person was when they did it.
+     */
+    await recordModerationAction({
+      commentId: comment.id,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      action: MODERATION_ACTION.DELETED,
+      reason: isOwn ? 'Deleted by author within the edit window.' : 'Removed by staff.',
+      fromStatus: comment.moderationStatus ?? null,
+      toStatus: comment.moderationStatus ?? null,
+    });
+
+    res.json({ message: 'Comment deleted.', commentId: comment.id });
   })
 );
 
@@ -835,7 +1015,11 @@ router.post(
   validateParams(ticketIdParamSchema),
   validateBody(createRatingSchema),
   asyncHandler(async (req, res) => {
-    const ticket = await getTicketOrThrow(req.params.id);
+    // `req.user` is passed deliberately. Without a viewer, canViewTicket
+    // falls back to the anonymous rule (public and unflagged only), so the
+    // author of a *private* resolved report got a 404 when trying to rate
+    // their own ticket.
+    const ticket = await getTicketOrThrow(req.params.id, req.user);
 
     if (ticket.authorId !== req.user.id) {
       throw new ApiError(403, 'Only the person who reported this can rate it.');
@@ -850,25 +1034,56 @@ router.post(
     });
     if (existing) throw new ApiError(409, 'You have already rated this report.');
 
-    const rating = await prisma.$transaction(async (tx) => {
-      const created = await tx.ticketRating.create({
-        data: {
+    let rating;
+    try {
+      rating = await prisma.$transaction(async (tx) => {
+        const created = await tx.ticketRating.create({
+          data: {
+            ticketId: ticket.id,
+            userId: req.user.id,
+            score: req.body.score,
+            comment: req.body.comment ?? null,
+          },
+        });
+
+        await recordEvent(tx, {
           ticketId: ticket.id,
-          userId: req.user.id,
-          score: req.body.score,
-          comment: req.body.comment ?? null,
-        },
-      });
+          actorId: req.user.id,
+          type: 'RATED',
+          to: String(req.body.score),
+          /**
+           * Score and comment are copied onto the event as well as living
+           * in ticket_ratings.
+           *
+           * Not redundancy for its own sake: the timeline is an immutable
+           * record of what happened when, and if the rating is ever edited
+           * or removed the entry should still say what it said at the time.
+           * serialiseEvent prefers this copy and falls back to the live
+           * rating row for events written before this existed.
+           */
+          metadata: {
+            score: req.body.score,
+            ...(req.body.comment ? { comment: req.body.comment } : {}),
+          },
+        });
 
-      await recordEvent(tx, {
-        ticketId: ticket.id,
-        actorId: req.user.id,
-        type: 'RATED',
-        to: String(req.body.score),
+        return created;
       });
-
-      return created;
-    });
+    } catch (error) {
+      /**
+       * The genuine race: two submissions in flight, both past the
+       * `existing` check above, one loses on the unique index.
+       *
+       * Translated to the same 409 the check produces, so a double-tap on
+       * a slow connection reads as "already rated" rather than a 500. This
+       * is why the unique constraint exists on top of the application
+       * check — the check narrows the window, the constraint closes it.
+       */
+      if (error?.code === 'P2002') {
+        throw new ApiError(409, 'You have already rated this report.');
+      }
+      throw error;
+    }
 
     // Tell whoever handled it. Praise is as useful as complaint, and
     // silence after a fix is what makes reps stop caring.
@@ -899,7 +1114,9 @@ router.patch(
   validateParams(ticketIdParamSchema),
   validateBody(reopenTicketSchema),
   asyncHandler(async (req, res) => {
-    const ticket = await getTicketOrThrow(req.params.id);
+    // Same reasoning as the rating route: a private ticket's own author
+    // must not 404 on their own report.
+    const ticket = await getTicketOrThrow(req.params.id, req.user);
 
     const isOwner = ticket.authorId === req.user.id;
     if (!isOwner && !isStaffUser(req.user)) {

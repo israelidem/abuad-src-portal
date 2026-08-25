@@ -33,6 +33,7 @@ import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 import ContactDeveloper from './ContactDeveloper.jsx';
+import UserName from './UserName.jsx';
 import RatingPrompt from './RatingPrompt.jsx';
 
 const FOREST_GREEN = '#006633';
@@ -206,11 +207,19 @@ export default function Layout() {
         Skip to content
       </a>
 
-      <header style={{ backgroundColor: FOREST_GREEN }} className="sticky top-0 z-40 shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 text-white">
+      {/*
+        `pt-safe` and `px-safe`: index.html sets `viewport-fit=cover`, so on
+        a notched iPhone the layout viewport starts *under* the status bar
+        and extends into the rounded corners in landscape. Without these the
+        logo sat beneath the clock and the bell was clipped by the corner
+        radius. `px-safe` falls back to the 1rem the header always had, so
+        nothing changes on hardware that reports no inset.
+      */}
+      <header style={{ backgroundColor: FOREST_GREEN }} className="sticky top-0 z-40 pt-safe shadow-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-safe py-3">
+          <Link to="/" className="flex min-w-0 items-center gap-2 text-white">
             <Logo size="sm" />
-            <span className="hidden font-semibold sm:block">ABUAD SRC Portal</span>
+            <span className="hidden truncate font-semibold sm:block">ABUAD SRC Portal</span>
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
@@ -236,9 +245,11 @@ export default function Layout() {
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/75 hover:bg-white/10 hover:text-white"
                 >
                   <User size={16} />
-                  <span className="max-w-[10rem] truncate">
-                    {profile?.fullName ?? 'Profile'}
-                  </span>
+                  <UserName
+                    user={profile}
+                    fallback="Profile"
+                    className="max-w-[10rem] text-sm"
+                  />
                 </Link>
                 <button
                   type="button"
@@ -302,7 +313,7 @@ export default function Layout() {
         {menuOpen && (
           <nav
             id="mobile-nav"
-            className="border-t border-white/10 px-4 pb-4 md:hidden"
+            className="border-t border-white/10 px-safe pb-4 md:hidden"
             aria-label="Mobile"
           >
 
@@ -349,7 +360,7 @@ export default function Layout() {
                   <>
                     <NavLink to="/profile" className={linkClass} onClick={() => setMenuOpen(false)}>
                       <User size={16} />
-                      {profile?.fullName ?? 'Profile'}
+                      <UserName user={profile} fallback="Profile" />
                     </NavLink>
                     <button
                       type="button"
@@ -389,12 +400,12 @@ export default function Layout() {
         </div>
       )}
 
-      <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+      <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-safe py-6">
         <Outlet />
       </main>
 
       <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto max-w-7xl px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="mx-auto max-w-7xl px-safe py-6 pb-safe text-center text-sm text-slate-500 dark:text-slate-400">
           <p>Afe Babalola University Students&apos; Representative Council</p>
           <p className="mt-1">
             Need help? Email{' '}

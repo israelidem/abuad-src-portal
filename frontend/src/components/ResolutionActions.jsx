@@ -64,6 +64,20 @@ export default function ResolutionActions({ ticket, onChanged }) {
 
   const [score, setScore] = useState(0);
   const [comment, setComment] = useState('');
+  /**
+   * Whether the user has already rated — seeded from the server, never
+   * inferred here.
+   *
+   * Before this, the component started from `Boolean(ticket.rating)`. That
+   * field was never selected by the API, so it was always undefined and the
+   * form always rendered — the refresh loop: submit → 409 (treated as
+   * success) → "Thanks" → reload → form reappears → 409 again. There is no
+   * client-side state that can fix it; only the stored row can.
+   *
+   * The server sends `rating` (null when unrated, on the reporter's and
+   * staff's own reads) and `permissions.canRate`, which encodes reporter +
+   * resolved + not-yet-rated in one place.
+   */
   const [rated, setRated] = useState(Boolean(ticket.rating));
   const [submitting, setSubmitting] = useState(false);
 
@@ -74,6 +88,10 @@ export default function ResolutionActions({ ticket, onChanged }) {
   // Staff and passers-by get nothing here; this is the reporter's call.
   if (!ticket.isOwnTicket) return null;
   if (!['RESOLVED', 'CLOSED'].includes(ticket.status)) return null;
+  // The server's derived answer to "may this person rate right now" — the
+  // same answer the POST will give, so the form and the API cannot
+  // disagree. Imported from the ticket payload rather than recomputed.
+  if (ticket.permissions?.canRate === false) return null;
 
   const submitRating = async (event) => {
     event.preventDefault();
@@ -91,7 +109,7 @@ export default function ResolutionActions({ ticket, onChanged }) {
         setRated(true);
         toast.info('You have already rated this report.');
       } else {
-        toast.error(err.displayMessage);
+        toast.error(err.displayMessage ?? err.message);
       }
     } finally {
       setSubmitting(false);

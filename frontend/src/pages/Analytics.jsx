@@ -154,7 +154,7 @@ export default function Analytics() {
     // analytics" once rather than a dozen empty nodes.
     return (
       <div
-        className="mx-auto max-w-6xl px-4 py-8"
+        className="mx-auto max-w-6xl py-8"
         role="status"
         aria-busy="true"
         aria-label="Loading analytics"
@@ -219,7 +219,7 @@ export default function Analytics() {
   const { performance, satisfaction } = data;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="mx-auto max-w-6xl py-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Analytics</h1>
 

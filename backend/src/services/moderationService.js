@@ -32,6 +32,7 @@ import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
 import { analyseText, normaliseForMatching, collapseRuns } from '../lib/textModeration.js';
 import { BUILTIN_WORDLIST, ALLOWLIST } from '../config/moderationWordlist.js';
+import { isStaffRole } from '../config/roles.js';
 
 const CACHE_TTL_MS = 30_000;
 
@@ -79,6 +80,17 @@ export const MODERATION_ACTION = Object.freeze({
   RESOLVED: 'RESOLVED',
   HIDDEN: 'HIDDEN',
   UNHIDDEN: 'UNHIDDEN',
+  /**
+   * Soft delete, by the author inside their 30-minute window or by staff.
+   *
+   * In this trail rather than a separate log because "who removed this
+   * comment and when" is the same question the queue already answers for
+   * REJECTED, and splitting it across two tables would mean reading both
+   * to reconstruct one comment's history. Added to the SQL CHECK in
+   * 12_dev_role_and_comment_lifecycle.sql.
+   */
+  DELETED: 'DELETED',
+  RESTORED: 'RESTORED',
 });
 
 let wordCache = null;
@@ -302,6 +314,8 @@ export const recordModerationAction = async ({
  */
 export const canSeeHiddenComment = (comment, viewer) => {
   if (!viewer) return false;
-  if (viewer.role === 'REP' || viewer.role === 'ADMIN' || viewer.role === 'SUPER_ADMIN') return true;
+  // Delegates to config/roles.js so REP/ADMIN/SUPER_ADMIN/DEV stay in step
+  // with every other staff check in the codebase.
+  if (isStaffRole(viewer)) return true;
   return comment.authorId === viewer.id;
 };

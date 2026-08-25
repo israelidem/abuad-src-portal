@@ -180,7 +180,7 @@ export default function Feedback() {
   const selected = CATEGORIES.find((c) => c.value === category);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-3xl space-y-6 py-6">
       <header>
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100 sm:text-2xl">
           Portal feedback

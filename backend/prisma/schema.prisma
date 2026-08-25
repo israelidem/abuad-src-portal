@@ -31,6 +31,18 @@ enum UserRole {
   /// Without that floor, two admins could lock each other out and leave
   /// the portal with nobody able to restore access.
   SUPER_ADMIN
+  /// The person who maintains the software, as distinct from the people who
+  /// run the council. Holds every permission SUPER_ADMIN holds — a role
+  /// that outranks another but can do less is a bug waiting to happen —
+  /// and is additionally immune to account management from the portal:
+  /// nothing in the API can change a DEV's role or deactivate a DEV.
+  ///
+  /// The reason is operational, not vanity. The DEV account is the recovery
+  /// path when the council's own admins have locked themselves out, so
+  /// leaving it reachable from the same screen that caused the lockout
+  /// removes the only backstop. Granting or removing DEV is a deliberate
+  /// database action (see 12_dev_role_and_comment_lifecycle.sql).
+  DEV
 }
 
 enum TicketStatus {
@@ -124,6 +136,9 @@ model Profile {
   moderatedComments TicketComment[]    @relation("CommentModerator")
   moderationWords   ModerationWord[]   @relation("ModerationWordAuthor")
   moderationActions ModerationAction[] @relation("ModerationActor")
+  /// Comments this account soft-deleted. Third link to TicketComment, so it
+  /// needs a name for the same reason as `moderatedComments`.
+  deletedComments   TicketComment[]    @relation("CommentDeleter")
 
   /// Portal feedback (§9) and portal ratings (§10). The two feedback
   /// relations are named for the same reason as the moderation ones —
@@ -286,6 +301,21 @@ model TicketComment {
   moderatedAt          DateTime? @map("moderated_at")
   flaggedAt            DateTime? @map("flagged_at")
 
+  /// Soft delete. See 12_dev_role_and_comment_lifecycle.sql.
+  ///
+  /// Deliberately not a `DELETE`. A removed comment is still evidence: the
+  /// moderation queue may already hold a decision about it, `moderation_actions`
+  /// hangs off it, and "the comment I was reported for no longer exists" is
+  /// exactly the state an appeal cannot be judged in. The row stays, the
+  /// thread stops showing it.
+  ///
+  /// `deletedById` is recorded separately from `authorId` because the two
+  /// differ whenever staff remove someone else's comment, and "who removed
+  /// this" is the first question asked afterwards.
+  deletedAt            DateTime? @map("deleted_at")
+  deletedById          String?   @map("deleted_by") @db.Uuid
+  deletedBy            Profile?  @relation("CommentDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+
   moderationActions ModerationAction[]
 
   @@index([ticketId, createdAt])
@@ -293,6 +323,8 @@ model TicketComment {
   @@index([moderationStatus, flaggedAt])
   /// Backs per-ticket rendering with hidden rows filtered out.
   @@index([ticketId, isHidden, createdAt])
+  /// Backs the thread read, which filters soft-deleted rows out first.
+  @@index([ticketId, deletedAt, createdAt])
   @@map("ticket_comments")
 }
 

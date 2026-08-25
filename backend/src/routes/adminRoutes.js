@@ -38,8 +38,23 @@ import {
   invalidateWordCache,
   recordModerationAction,
 } from '../services/moderationService.js';
+import {
+  ALL_ROLES,
+  UNMANAGEABLE_ROLES,
+  isUnmanageableRole,
+  isSuperAdminRole,
+} from '../config/roles.js';
 
 const router = express.Router();
+
+/**
+ * Roles that account management may assign.
+ *
+ * Everything except DEV. Derived rather than written out, so a role added
+ * to config/roles.js is assignable by default and only the deliberately
+ * protected ones have to be listed.
+ */
+const MANAGEABLE_ROLES = ALL_ROLES.filter((r) => !UNMANAGEABLE_ROLES.includes(r));
 
 /**
  * Local alias kept so existing call sites read unchanged.
@@ -151,7 +166,17 @@ router.get(
 // ------------------------------------------------------------
 
 const roleSchema = z.object({
-  role: z.enum(['STUDENT', 'REP', 'ADMIN', 'SUPER_ADMIN']),
+  /**
+   * DEV is deliberately absent from the accepted values.
+   *
+   * Not an oversight — there is no API path that grants or removes it. The
+   * account exists to be the recovery route when the portal's own admin
+   * screens are the problem, so it is promoted by a hand-run SQL statement
+   * (documented in 12_dev_role_and_comment_lifecycle.sql) and nothing
+   * else. Leaving it out of the enum means a request carrying it is
+   * rejected by validation before any handler sees it.
+   */
+  role: z.enum(MANAGEABLE_ROLES),
 });
 
 const activeSchema = z.object({ isActive: z.boolean() });
@@ -170,7 +195,9 @@ const createUserSchema = z.object({
   // is handed over out-of-band, so it should not also be weak.
   password: z.string().min(12).max(128),
   fullName: z.string().trim().min(2).max(120),
-  role: z.enum(['STUDENT', 'REP', 'ADMIN', 'SUPER_ADMIN']).default('STUDENT'),
+  // Same exclusion as roleSchema: an account creation form must not be able
+  // to mint the one role account management cannot subsequently touch.
+  role: z.enum(MANAGEABLE_ROLES).default('STUDENT'),
   matricNumber: z.string().trim().max(50).optional().or(z.literal('')),
   faculty: z.string().trim().max(120).optional().or(z.literal('')),
   department: z.string().trim().max(120).optional().or(z.literal('')),
@@ -327,11 +354,25 @@ router.get(
 /**
  * Shared guardrails for acting on another account.
  *
- * Two rules that matter:
+ * Three rules that matter:
  *   1. Nobody can act on themselves. Self-demotion and self-deactivation
  *      are the easiest ways to lock the portal's last admin out.
  *   2. Only a SUPER_ADMIN can touch another SUPER_ADMIN. Otherwise a
  *      regular ADMIN could demote the absolute admin and take over.
+ *   3. A DEV cannot be touched at all, by anyone, through this API.
+ *
+ * Rule 3 is the reason the DEV role exists. It is the recovery account for
+ * the case where the council's admins have locked themselves out or an
+ * admin session has been taken over, so it must not be reachable from the
+ * same screen that caused either. A compromised SUPER_ADMIN token can
+ * demote every other admin; it cannot remove the account that can undo
+ * that.
+ *
+ * Enforced here — before the update, in the shared helper both the role and
+ * status routes call — rather than in the UI, because the UI hiding a
+ * button stops a mis-click and nothing else. `MANAGEABLE_ROLES` keeps DEV
+ * out of the request body as a second layer, but this check is the one that
+ * holds when the *target* is a DEV and the requested role is a legal one.
  */
 const assertCanManage = (actor, target) => {
   if (!target) throw new ApiError(404, 'User not found.');
@@ -343,7 +384,14 @@ const assertCanManage = (actor, target) => {
     );
   }
 
-  if (target.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
+  if (isUnmanageableRole(target)) {
+    throw new ApiError(
+      403,
+      'This account is maintained outside the portal and cannot be modified here.'
+    );
+  }
+
+  if (target.role === 'SUPER_ADMIN' && !isSuperAdminRole(actor)) {
     throw new ApiError(403, 'Only a super admin can modify another super admin.');
   }
 };
@@ -377,7 +425,7 @@ router.patch(
 
     // Granting SUPER_ADMIN is itself a super-admin action — an ADMIN
     // promoting themselves a deputy would be a privilege escalation.
-    if (req.body.role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    if (req.body.role === 'SUPER_ADMIN' && !isSuperAdminRole(req.user)) {
       throw new ApiError(403, 'Only a super admin can grant super admin.');
     }
 
@@ -636,7 +684,7 @@ router.get(
         flagReason: true,
         createdAt: true,
         updatedAt: true,
-        author: { select: { id: true, fullName: true } },
+        author: { select: { id: true, fullName: true, role: true } },
       },
     });
 
@@ -680,6 +728,19 @@ const queueQuerySchema = z.object({
   // Capped. An unbounded ?limit= is how a moderation list becomes an
   // accidental full-table export.
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  /**
+   * Whether comments the author or staff have removed are included.
+   *
+   * Excluded by default: the PENDING tab is a work queue, and a comment its
+   * author has already withdrawn needs no decision. Available explicitly
+   * because a deleted comment is still the subject of any complaint filed
+   * about it, and "the comment no longer exists" is not an answer an appeal
+   * can be judged on.
+   */
+  includeDeleted: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .optional(),
 });
 
 /**
@@ -698,9 +759,12 @@ router.get(
     if (!parsed.success) {
       throw new ApiError(400, 'Invalid moderation queue filter.');
     }
-    const { status, page, limit } = parsed.data;
+    const { status, page, limit, includeDeleted } = parsed.data;
 
-    const where = { moderationStatus: status };
+    const where = {
+      moderationStatus: status,
+      ...(includeDeleted ? {} : { deletedAt: null }),
+    };
 
     // Two queries, not N+1: one page of rows plus one count for the pager.
     const [total, comments] = await Promise.all([
@@ -725,9 +789,17 @@ router.get(
           moderatedAt: true,
           isInternal: true,
           author: { select: { id: true, fullName: true, role: true } },
-          moderatedBy: { select: { id: true, fullName: true } },
+          moderatedBy: { select: { id: true, fullName: true, role: true } },
+          deletedBy: { select: { id: true, fullName: true, role: true } },
+          deletedAt: true,
           ticket: {
-            select: { id: true, ticketNumber: true, title: true, isAnonymous: true },
+            // `title` was selected here and Ticket has no such column —
+            // there is only `description`. Prisma rejected the query, so
+            // this endpoint returned 500 on every call and the comment
+            // moderation queue was unreachable in the UI. `description` is
+            // trimmed client-side; sending the whole 5000-character body
+            // for a link label would be wasteful.
+            select: { id: true, ticketNumber: true, status: true, isAnonymous: true },
           },
         },
       }),
@@ -785,10 +857,28 @@ router.post(
 
     const comment = await prisma.ticketComment.findUnique({
       where: { id: req.params.id },
-      select: { id: true, moderationStatus: true, isHidden: true },
+      select: { id: true, moderationStatus: true, isHidden: true, deletedAt: true },
     });
 
     if (!comment) throw new ApiError(404, 'Comment not found.');
+
+    /**
+     * A removed comment can still be *classified* — closing the case is
+     * exactly what a moderator needs to do with one — but it cannot be
+     * approved back into the thread.
+     *
+     * Without this, "approve" would set isHidden: false on a row whose
+     * author deleted it, and the reader would be left wondering why the
+     * comment still does not appear (the thread filters on deletedAt, not
+     * isHidden). Refusing is clearer than an action that silently does
+     * nothing visible.
+     */
+    if (comment.deletedAt && action === 'approve') {
+      throw new ApiError(
+        409,
+        'This comment has been deleted, so it cannot be restored to the thread. Mark it resolved to close the case.'
+      );
+    }
 
     const next = {
       approve: { moderationStatus: MODERATION_STATUS.APPROVED, isHidden: false },
@@ -851,7 +941,7 @@ router.get(
         toStatus: true,
         actorRole: true,
         createdAt: true,
-        actor: { select: { id: true, fullName: true } },
+        actor: { select: { id: true, fullName: true, role: true } },
       },
     });
 
@@ -923,7 +1013,7 @@ router.get(
         notes: true,
         createdAt: true,
         updatedAt: true,
-        createdBy: { select: { id: true, fullName: true } },
+        createdBy: { select: { id: true, fullName: true, role: true } },
       },
     });
 
@@ -1083,7 +1173,7 @@ router.post(
         ticketNumber: true,
         isAnonymous: true,
         author: {
-          select: { id: true, fullName: true, email: true, matricNumber: true },
+          select: { id: true, fullName: true, email: true, matricNumber: true, role: true },
         },
       },
     });
