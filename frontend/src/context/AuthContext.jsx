@@ -13,6 +13,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { authApi } from '../lib/api.js';
+import { isStaffRole, isAdminRole, isSuperAdminRole, isDevRole } from '../lib/roles.js';
 
 const AuthContext = createContext(null);
 
@@ -212,15 +213,27 @@ export function AuthProvider({ children }) {
       // hasn't arrived. Guards must wait on this rather than on `loading`,
       // or they redirect during that gap.
       resolving: loading || (Boolean(session?.user) && !profile && !error),
-      // SUPER_ADMIN sits above ADMIN, so it satisfies both flags. Listing
-      // only 'ADMIN' would hide the admin UI from the one account that
-      // most needs it.
-      isSuperAdmin: profile?.role === 'SUPER_ADMIN',
-      isAdmin: profile?.role === 'ADMIN' || profile?.role === 'SUPER_ADMIN',
-      isStaff:
-        profile?.role === 'REP' ||
-        profile?.role === 'ADMIN' ||
-        profile?.role === 'SUPER_ADMIN',
+      /*
+       * Role flags, derived from the rank table in lib/roles.js rather than
+       * from `role === '...'` comparisons written out here.
+       *
+       * These were hand-written lists that named REP, ADMIN and SUPER_ADMIN
+       * and never mentioned DEV. Every one of them therefore answered false
+       * for a DEV account, which the API authorises for everything a super
+       * admin can do — so the DEV was admitted by the server and turned away
+       * by its own navigation: no admin links, and a redirect to /403 on
+       * every admin route. Deriving from the hierarchy means a role added to
+       * lib/roles.js cannot be missed here.
+       *
+       * DEV satisfies all three, because DEV outranks SUPER_ADMIN and holds
+       * every permission it holds. `isDev` is separate and is *not* a
+       * permission flag — it exists only for the account-protection rules,
+       * where the question is what may be done *to* the account.
+       */
+      isSuperAdmin: isSuperAdminRole(profile),
+      isAdmin: isAdminRole(profile),
+      isStaff: isStaffRole(profile),
+      isDev: isDevRole(profile),
       role: profile?.role ?? null,
 
       signIn,

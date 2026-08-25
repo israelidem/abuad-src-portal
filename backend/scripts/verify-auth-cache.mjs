@@ -18,6 +18,7 @@ import { performance } from 'node:perf_hooks';
 
 import { prisma } from '../src/lib/prisma.js';
 import { supabaseAdmin } from '../src/lib/supabase.js';
+import { SUPER_ADMIN_ROLES } from '../src/config/roles.js';
 
 const BASE = process.env.VERIFY_BASE_URL ?? 'http://localhost:5000';
 
@@ -108,13 +109,17 @@ const main = async () => {
     // invalidateUser() from this script would clear *this* process's cache,
     // not the server's, and would prove nothing — the question is whether
     // the admin route invalidates the cache the middleware actually reads.
+    // `in SUPER_ADMIN_ROLES`, not `role: 'SUPER_ADMIN'`. A DEV holds every
+    // super-admin permission and requireSuperAdmin admits it, so on a
+    // deployment whose only privileged account is a DEV this check would
+    // otherwise report SKIP and quietly verify nothing.
     const superAdmin = await prisma.profile.findFirst({
-      where: { role: 'SUPER_ADMIN', isActive: true },
+      where: { role: { in: [...SUPER_ADMIN_ROLES] }, isActive: true },
       select: { id: true, email: true },
     });
 
     if (!superAdmin) {
-      console.log('  SKIP  no active super admin to perform the deactivation');
+      console.log('  SKIP  no active super admin or dev to perform the deactivation');
     } else {
       // Mint a token for the super admin without needing their password.
       const { data: link } = await supabaseAdmin.auth.admin.generateLink({

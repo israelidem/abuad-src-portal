@@ -117,9 +117,6 @@ export function ToastProvider({ children }) {
         role="region"
         aria-live="polite"
         aria-label="Notifications"
-<<<<<<< HEAD
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] mx-auto flex w-full max-w-sm flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:mx-0"
-=======
         /*
          * Positioning, and why it is written this way.
          *
@@ -128,19 +125,17 @@ export function ToastProvider({ children }) {
          * resolved to 100vw and the box was anchored 1rem from the right —
          * putting its left edge 1rem *outside* the viewport. The toast then
          * looked shifted off-centre to the left and, because a fixed element
-         * still counts towards the document's scroll width in every engine
-         * except when it is clipped, the page gained a horizontal scroll.
-         * The `px-4` was compensation for that, not layout.
+         * still counts towards the document's scroll width, the page gained
+         * a horizontal scroll. The `px-4` was compensation, not layout.
          *
-         * Now: on mobile the container is pinned to both edges
-         * (`inset-x-3`), so it is exactly as wide as the space available and
-         * cannot overflow in either direction whatever the viewport. From
-         * `sm` up it reverts to a right-anchored column with an intrinsic
-         * width, where `max-w-sm` is genuinely narrower than the viewport.
+         * Now: on mobile the container spans the full width (`inset-x-0`)
+         * with its own padding, so it is exactly as wide as the space
+         * available and cannot overflow in either direction whatever the
+         * viewport. From `sm` up it reverts to a right-anchored column with
+         * an intrinsic width, where `max-w-sm` is genuinely narrower than
+         * the viewport.
          */
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-50 flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-full sm:max-w-sm"
-
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] mx-auto flex w-full max-w-sm flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:mx-0"
       >
         {toasts.map(({ id, message, variant, action }) => {
           const { icon: Icon, className } = VARIANTS[variant] ?? VARIANTS.info;

@@ -29,14 +29,21 @@
 
 import { BadgeCheck, Code2 } from 'lucide-react';
 
+import { ROLE_LABELS, roleLabel } from '../lib/roles.js';
+
 /**
- * Mirrors VERIFIED_ROLES in backend/src/config/roles.js.
+ * How each verified role is drawn. The *set* of verified roles is
+ * VERIFIED_ROLES in lib/roles.js (mirroring backend/src/config/roles.js);
+ * this map only decides the icon and tone for each one.
  *
- * The server decides who is verified — this map only decides how that is
- * drawn. `role` arrives on the author object from the API; it is never
- * inferred client-side, so a student cannot award themselves a badge by
- * editing local state. The worst a tampered client can do is show its own
- * user a badge that nobody else sees.
+ * The server decides who is verified. `role` arrives on the author object
+ * from the API; it is never inferred client-side, so a student cannot award
+ * themselves a badge by editing local state. The worst a tampered client can
+ * do is show its own user a badge that nobody else sees.
+ *
+ * DEV gets a distinct mark rather than the shared green tick: it is not an
+ * SRC office, and a reader should be able to tell the maintainer from an
+ * elected representative at a glance.
  */
 const BADGES = {
   REP: {
@@ -61,14 +68,12 @@ const BADGES = {
   },
 };
 
-/** Long-form role names, for the places that show a text pill as well. */
-export const ROLE_LABELS = {
-  STUDENT: 'Student',
-  REP: 'SRC Rep',
-  ADMIN: 'Admin',
-  SUPER_ADMIN: 'Super Admin',
-  DEV: 'Developer',
-};
+/**
+ * Re-exported so existing importers keep working. The definition lives in
+ * lib/roles.js — there were three copies of this map, which is how one of
+ * them ends up missing a role.
+ */
+export { ROLE_LABELS };
 
 export const badgeFor = (role) => BADGES[role] ?? null;
 
@@ -144,7 +149,7 @@ export default function UserName({
       {badge && <VerifiedBadge role={user.role} />}
       {showRoleLabel && badge && (
         <span className="shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          {ROLE_LABELS[user.role] ?? user.role}
+          {roleLabel(user.role)}
         </span>
       )}
     </span>

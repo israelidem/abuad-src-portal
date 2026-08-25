@@ -59,6 +59,18 @@
 -- is_staff() / is_super_admin() are created in 04_phase4.sql. Recreated
 -- here so this file can be applied to a database where 04 was missed —
 -- the audit could not prove 01..05 were all applied in order.
+--
+-- That re-creation is exactly why DEV has to be named here. `create or
+-- replace` means the copy that runs last wins, so a version of this file
+-- that omitted DEV would silently strip the DEV role of every RLS
+-- permission the moment it was re-applied after
+-- 12_dev_role_and_comment_lifecycle.sql. Definitions that are deliberately
+-- duplicated must be kept identical, or the duplication is the bug.
+--
+-- `role::text` rather than a bare enum comparison, for the same reason as
+-- in 04: the DEV label is not added until 12, and an enum literal would be
+-- resolved at function-creation time and fail on a database where 12 has
+-- not run. Casting to text makes the ordering irrelevant.
 -- ------------------------------------------------------------
 
 create or replace function public.is_staff()
@@ -71,7 +83,7 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid()
-      and role in ('REP', 'ADMIN', 'SUPER_ADMIN')
+      and role::text in ('REP', 'ADMIN', 'SUPER_ADMIN', 'DEV')
       and is_active = true
   );
 $$;
@@ -86,7 +98,7 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid()
-      and role = 'SUPER_ADMIN'
+      and role::text in ('SUPER_ADMIN', 'DEV')
       and is_active = true
   );
 $$;

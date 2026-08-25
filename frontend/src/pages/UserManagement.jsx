@@ -15,17 +15,20 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import RoleBadge from '../components/RoleBadge.jsx';
 import AddUserDialog from '../components/AddUserDialog.jsx';
+import { ALL_ROLES, canManageAccount, canGrantRole, roleLabel } from '../lib/roles.js';
 
 
 /*
- * DEV is deliberately absent from the assignable list.
+ * Every role is offered, and `canGrantRole` decides which are selectable.
  *
- * The API refuses to grant it (only an existing DEV can), so offering it
- * in the dropdown would be an option that always fails. DEV accounts are
- * provisioned directly, and a DEV's row renders as a read-only label
- * because `canManage` returns false for it.
+ * DEV used to be omitted from this list outright, on the grounds that the
+ * API would refuse to grant it. That reasoning was half right: the API
+ * refuses to grant DEV to anyone who is not *already* a DEV — so omitting
+ * it hid a legitimate option from the one account allowed to use it, while
+ * adding nothing for anyone else, since the per-option check below already
+ * disables what the caller cannot hand out.
  */
-const ROLES = ['STUDENT', 'REP', 'ADMIN', 'SUPER_ADMIN'];
+const ROLES = ALL_ROLES;
 
 const ROLE_STYLES = {
   STUDENT: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
@@ -116,22 +119,23 @@ export default function UserManagement() {
   /**
    * Mirrors the API's assertCanManage so we don't offer doomed actions.
    *
-   * The DEV clause is the UI half of requirement 7: a DEV account is not
-   * manageable by anyone but another DEV, so a super admin sees a
-   * read-only label instead of a role dropdown and a "Deactivate" link.
+   * Delegated to lib/roles.js, which encodes the same rank rules as
+   * config/roles.js on the server: nobody manages their own account here, a
+   * protected role (DEV) needs an actor of equal or higher rank, and
+   * otherwise the actor must outrank the target or be equal.
+   *
+   * The previous version asked `isSuperAdmin` for a SUPER_ADMIN target,
+   * which was correct for a super admin and wrong for a DEV — the flag
+   * excluded DEV, so the account that outranks a super admin was the one
+   * account that could not edit a super admin's row. Comparing ranks instead
+   * of consulting a boolean removes that whole class of mistake.
    *
    * This is presentation only. assertCanManage refuses the same
    * combination on PATCH /users/:id/role and /users/:id/status, so a
    * hand-crafted request gets a 403 whatever this returns — which is the
    * point of putting the rule in both places rather than only here.
    */
-  const canManage = (user) => {
-    if (user.id === profile?.id) return false;
-    // Protected from everyone except another DEV.
-    if (user.role === 'DEV') return profile?.role === 'DEV';
-    if (user.role === 'SUPER_ADMIN') return isSuperAdmin;
-    return true;
-  };
+  const canManage = (user) => canManageAccount(profile, user);
 
 
   /**
@@ -233,13 +237,18 @@ export default function UserManagement() {
                         className="rounded-lg border border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                       >
                         {ROLES.map((role) => (
-                          // Only a super admin can hand out SUPER_ADMIN.
+                          // You cannot hand out a role you do not hold, so a
+                          // super admin sees DEV greyed out and an admin sees
+                          // both DEV and SUPER_ADMIN greyed out. Rendered but
+                          // disabled rather than hidden: the hierarchy is
+                          // worth showing, and a list whose contents change
+                          // with the viewer is harder to reason about.
                           <option
                             key={role}
                             value={role}
-                            disabled={role === 'SUPER_ADMIN' && !isSuperAdmin}
+                            disabled={!canGrantRole(profile, role)}
                           >
-                            {role.replace('_', ' ')}
+                            {roleLabel(role)}
                           </option>
                         ))}
                       </select>
@@ -249,7 +258,7 @@ export default function UserManagement() {
                           ROLE_STYLES[user.role]
                         }`}
                       >
-                        {user.role.replace('_', ' ')}
+                        {roleLabel(user.role)}
                       </span>
                     )}
                   </td>

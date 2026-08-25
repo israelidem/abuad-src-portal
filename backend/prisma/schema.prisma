@@ -26,7 +26,8 @@ datasource db {
 /// DEV is the maintainer's role: everything SUPER_ADMIN can do, plus
 /// protection from account-management actions taken by a super admin
 /// (see backend/src/config/roles.js, which is the single source of truth
-/// for the hierarchy, and migration 05_dev_role.sql for the SQL side).
+/// for the hierarchy, and prisma/sql/12_dev_role_and_comment_lifecycle.sql
+/// for the SQL side).
 enum UserRole {
   STUDENT
   REP
@@ -38,24 +39,18 @@ enum UserRole {
   /// Without that floor, two admins could lock each other out and leave
   /// the portal with nobody able to restore access.
   SUPER_ADMIN
-<<<<<<< HEAD
   /// The person who maintains the software, as distinct from the people who
   /// run the council. Holds every permission SUPER_ADMIN holds — a role
-  /// that outranks another but can do less is a bug waiting to happen —
-  /// and is additionally immune to account management from the portal:
-  /// nothing in the API can change a DEV's role or deactivate a DEV.
+  /// that outranks another but can do less is a bug waiting to happen — and
+  /// is additionally protected: a SUPER_ADMIN cannot demote, deactivate or
+  /// delete a DEV, and cannot grant the DEV role to anyone. Only a DEV may
+  /// manage a DEV. Enforced in canManageAccount/canGrantRole, not in the UI.
   ///
   /// The reason is operational, not vanity. The DEV account is the recovery
   /// path when the council's own admins have locked themselves out, so
   /// leaving it reachable from the same screen that caused the lockout
-  /// removes the only backstop. Granting or removing DEV is a deliberate
-  /// database action (see 12_dev_role_and_comment_lifecycle.sql).
-=======
-  /// The maintainer. Holds every SUPER_ADMIN permission and is additionally
-  /// protected: a SUPER_ADMIN cannot demote, deactivate or delete a DEV,
-  /// and cannot grant the DEV role to anyone. Only a DEV may manage a DEV.
-  /// Enforced in canManageAccount/canGrantRole, not in the UI.
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
+  /// removes the only backstop. The database triggers in
+  /// 12_dev_role_and_comment_lifecycle.sql are the last line of defence.
   DEV
 }
 

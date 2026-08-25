@@ -17,8 +17,9 @@
  * Property 2 is checked through canManageAccount and canGrantRole because
  * every account-management endpoint routes through them — a rule enforced
  * in only one endpoint is not enforced at all. The database triggers in
- * 05_dev_role.sql are the third layer and are verified by the queries at
- * the end of that file, since they need a live Postgres.
+ * 12_dev_role_and_comment_lifecycle.sql are the third layer and are
+ * verified by the queries at the end of that file, since they need a live
+ * Postgres.
  */
 
 import { test, describe } from 'node:test';
@@ -26,6 +27,7 @@ import assert from 'node:assert/strict';
 
 import {
   ROLES,
+  ROLE_RANK,
   STAFF_ROLES,
   ADMIN_ROLES,
   SUPER_ADMIN_ROLES,
@@ -284,4 +286,122 @@ describe('granting roles', () => {
     }
   });
 
+});
+
+// ------------------------------------------------------------
+// The client mirror
+// ------------------------------------------------------------
+
+describe('the frontend role table mirrors the backend', () => {
+  /*
+   * WHY THIS SUITE EXISTS
+   *
+   * The DEV role was authorised by every backend check and locked out of
+   * every admin page, because AuthContext derived isStaff/isAdmin/
+   * isSuperAdmin from hand-written `role === '...'` comparisons that never
+   * mentioned DEV. The server said yes and the navigation said no.
+   *
+   * frontend/src/lib/roles.js now mirrors config/roles.js, and a mirror is
+   * only worth having if something notices when it stops matching. These
+   * tests import both and compare them, so the two files cannot drift
+   * without a red build.
+   */
+
+  test('the rank tables are identical', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+    assert.deepEqual(
+      { ...client.ROLE_RANK },
+      { ...ROLE_RANK },
+      'frontend/src/lib/roles.js ROLE_RANK must match backend/src/config/roles.js'
+    );
+  });
+
+  test('the derived role lists are identical', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    assert.deepEqual([...client.ALL_ROLES], [...ROLES]);
+    assert.deepEqual([...client.STAFF_ROLES], [...STAFF_ROLES]);
+    assert.deepEqual([...client.ADMIN_ROLES], [...ADMIN_ROLES]);
+    assert.deepEqual([...client.SUPER_ADMIN_ROLES], [...SUPER_ADMIN_ROLES]);
+    assert.deepEqual([...client.PROTECTED_ROLES], [...PROTECTED_ROLES]);
+  });
+
+  test('every predicate answers the same on both sides, for every role', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    // Includes the junk cases: a mirror that agrees on the happy path and
+    // diverges on null is still a mirror that will surprise somebody.
+    const subjects = [...ROLES.map((role) => user(role)), null, undefined, {}, { role: 'ROOT' }];
+
+    for (const subject of subjects) {
+      const label = subject?.role ?? String(subject);
+
+      assert.equal(client.isStaffRole(subject), isStaffRole(subject), `isStaffRole(${label})`);
+      assert.equal(client.isAdminRole(subject), isAdminRole(subject), `isAdminRole(${label})`);
+      assert.equal(
+        client.isSuperAdminRole(subject),
+        isSuperAdminRole(subject),
+        `isSuperAdminRole(${label})`
+      );
+      assert.equal(client.isDevRole(subject), isDevRole(subject), `isDevRole(${label})`);
+    }
+  });
+
+  test('canManageAccount agrees on every actor/target pairing', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    // The client returns a bare boolean (the API owns the wording), so
+    // compare against `.allowed` rather than the whole decision.
+    for (const actorRole of ROLES) {
+      for (const targetRole of ROLES) {
+        const actor = user(actorRole, `${actorRole}-actor`);
+        const target = user(targetRole, `${targetRole}-target`);
+
+        assert.equal(
+          client.canManageAccount(actor, target),
+          canManageAccount(actor, target).allowed,
+          `canManageAccount(${actorRole}, ${targetRole})`
+        );
+      }
+    }
+  });
+
+  test('canGrantRole agrees on every actor/role pairing', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    for (const actorRole of ROLES) {
+      for (const role of ROLES) {
+        assert.equal(
+          client.canGrantRole(user(actorRole), role),
+          canGrantRole(user(actorRole), role).allowed,
+          `canGrantRole(${actorRole}, ${role})`
+        );
+      }
+    }
+  });
+
+  test('a DEV satisfies every client permission flag', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    /*
+     * Stated directly as well as by equivalence above, because this is the
+     * exact bug that shipped: these three drive RouteGuards and the admin
+     * navigation, so a false here is a DEV redirected to /403 on a page the
+     * API would have served.
+     */
+    assert.equal(client.isStaffRole(dev), true, 'DEV must pass RequireStaff');
+    assert.equal(client.isAdminRole(dev), true, 'DEV must pass RequireAdmin');
+    assert.equal(client.isSuperAdminRole(dev), true, 'DEV must pass RequireSuperAdmin');
+  });
+
+  test('a DEV can manage a super admin from the UI', async () => {
+    const client = await import('../../frontend/src/lib/roles.js');
+
+    // UserManagement asked `isSuperAdmin` for a SUPER_ADMIN row, and that
+    // flag excluded DEV — so the account that outranks a super admin was the
+    // one account that could not edit a super admin's row.
+    assert.equal(client.canManageAccount(dev, superAdmin), true);
+    assert.equal(client.canManageAccount(dev, otherDev), true);
+    assert.equal(client.canManageAccount(superAdmin, dev), false);
+  });
 });

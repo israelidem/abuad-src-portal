@@ -27,6 +27,15 @@ alter table public.app_settings
 -- SUPER_ADMIN existed, so without this patch the highest-privilege role
 -- would be treated as a student by every policy that calls it —
 -- silently losing access rather than erroring.
+--
+-- DEV is listed here too, even though the label is not added until
+-- 12_dev_role_and_comment_lifecycle.sql. That is why the comparison is
+-- `role::text` and not a bare enum comparison: a literal 'DEV' would be
+-- resolved against the enum when the function is created and would fail on
+-- a fresh database where 12 has not run yet. Casting to text makes this
+-- file safe to apply in any order — and it has to be, because it is
+-- re-runnable and `create or replace` means whichever copy runs last wins.
+-- Re-running this after 12 must not undo 12.
 -- ------------------------------------------------------------
 create or replace function public.is_staff()
 returns boolean
@@ -37,12 +46,17 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid()
-      and role in ('REP', 'ADMIN', 'SUPER_ADMIN')
+      and role::text in ('REP', 'ADMIN', 'SUPER_ADMIN', 'DEV')
       and is_active = true
   );
 $$;
 
 -- Convenience predicate for policies that must be super-admin only.
+--
+-- DEV satisfies it: DEV holds every SUPER_ADMIN permission, and a role that
+-- outranks another while being denied what that role is allowed is a
+-- privilege *inversion*. The one-way protection (a SUPER_ADMIN cannot
+-- manage a DEV) is a separate rule, enforced by the triggers in 12.
 create or replace function public.is_super_admin()
 returns boolean
 language sql
@@ -52,7 +66,7 @@ as $$
   select exists (
     select 1 from public.profiles
     where id = auth.uid()
-      and role = 'SUPER_ADMIN'
+      and role::text in ('SUPER_ADMIN', 'DEV')
       and is_active = true
   );
 $$;

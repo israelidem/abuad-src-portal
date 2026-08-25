@@ -14,8 +14,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { adminApi } from '../lib/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from './Spinner.jsx';
+import { canGrantRole } from '../lib/roles.js';
 
 /**
  * Mirrors the server's `createUserSchema` enum.
@@ -23,12 +25,23 @@ import { Spinner } from './Spinner.jsx';
  * SUPER_ADMIN is offered because only a super admin can open this dialog at
  * all — the endpoint refuses everyone else, so there is no lesser role here
  * that could use it to escalate.
+ *
+ * DEV is listed too, and gated by `canGrantRole` below rather than by being
+ * absent: the endpoint applies the same "you cannot grant a role you do not
+ * hold" rule, so only a DEV can actually create one. Omitting it would hide
+ * a working option from the single account entitled to it while protecting
+ * nobody, since the check is the thing that protects.
  */
 const ROLES = [
   { value: 'STUDENT', label: 'Student', hint: 'Can submit and track their own reports.' },
   { value: 'REP', label: 'Representative', hint: 'Handles reports for a department.' },
   { value: 'ADMIN', label: 'Admin', hint: 'Full moderation and user management.' },
   { value: 'SUPER_ADMIN', label: 'Super admin', hint: 'Also controls portal settings.' },
+  {
+    value: 'DEV',
+    label: 'Developer',
+    hint: 'Everything a super admin can do, and cannot be deactivated by one.',
+  },
 ];
 
 // 12, matching the server minimum. An account minted for someone else is
@@ -63,6 +76,7 @@ const BLANK = {
  * for free and keeps the effect for what effects are for: DOM and listeners.
  */
 export default function AddUserDialog({ onClose, onCreated }) {
+  const { profile } = useAuth();
   const toast = useToast();
   const titleId = useId();
   const descriptionId = useId();
@@ -356,7 +370,13 @@ export default function AddUserDialog({ onClose, onCreated }) {
               className={fieldClass('role')}
             >
               {ROLES.map((role) => (
-                <option key={role.value} value={role.value}>
+                // Disabled, not hidden, for anything the caller cannot grant
+                // — the same rule the endpoint enforces with canGrantRole.
+                <option
+                  key={role.value}
+                  value={role.value}
+                  disabled={!canGrantRole(profile, role.value)}
+                >
                   {role.label}
                 </option>
               ))}

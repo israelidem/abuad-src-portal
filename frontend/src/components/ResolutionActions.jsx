@@ -64,23 +64,6 @@ export default function ResolutionActions({ ticket, onChanged }) {
 
   const [score, setScore] = useState(0);
   const [comment, setComment] = useState('');
-<<<<<<< HEAD
-  /**
-   * Whether the user has already rated — seeded from the server, never
-   * inferred here.
-   *
-   * Before this, the component started from `Boolean(ticket.rating)`. That
-   * field was never selected by the API, so it was always undefined and the
-   * form always rendered — the refresh loop: submit → 409 (treated as
-   * success) → "Thanks" → reload → form reappears → 409 again. There is no
-   * client-side state that can fix it; only the stored row can.
-   *
-   * The server sends `rating` (null when unrated, on the reporter's and
-   * staff's own reads) and `permissions.canRate`, which encodes reporter +
-   * resolved + not-yet-rated in one place.
-   */
-  const [rated, setRated] = useState(Boolean(ticket.rating));
-=======
   /*
    * The rating already on record, or null.
    *
@@ -90,11 +73,16 @@ export default function ResolutionActions({ ticket, onChanged }) {
    * re-read it from the database, so there is no local-only flag that a
    * reload could forget.
    *
+   * Before this, the component started from a bare `Boolean(ticket.rating)`
+   * while the API never selected that field — so it was always undefined
+   * and the form always rendered. That was the refresh loop: submit → 409
+   * (treated as success) → "Thanks" → reload → form reappears → 409 again.
+   * No client-side state could fix it; only the stored row can.
+   *
    * Held in state as well so the panel can switch to the thank-you view
    * the moment the POST returns, without waiting for a re-fetch.
    */
   const [submitted, setSubmitted] = useState(ticket.rating ?? null);
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
   const [submitting, setSubmitting] = useState(false);
 
   // Prefer whatever the server last told us. `submitted` covers both the

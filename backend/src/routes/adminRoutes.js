@@ -27,7 +27,13 @@ import { validateBody } from '../middleware/validate.js';
 import { adminWriteLimiter } from '../middleware/rateLimiter.js';
 // The role hierarchy, declared once. See config/roles.js for why these are
 // not spelled out inline here any more.
-import { ROLES, canManageAccount, canGrantRole } from '../config/roles.js';
+import {
+  ROLES,
+  SUPER_ADMIN_ROLES,
+  isProtectedRole,
+  canManageAccount,
+  canGrantRole,
+} from '../config/roles.js';
 
 
 import { getSettings, updateSettings } from '../services/settingsService.js';
@@ -42,23 +48,8 @@ import {
   invalidateWordCache,
   recordModerationAction,
 } from '../services/moderationService.js';
-import {
-  ALL_ROLES,
-  UNMANAGEABLE_ROLES,
-  isUnmanageableRole,
-  isSuperAdminRole,
-} from '../config/roles.js';
 
 const router = express.Router();
-
-/**
- * Roles that account management may assign.
- *
- * Everything except DEV. Derived rather than written out, so a role added
- * to config/roles.js is assignable by default and only the deliberately
- * protected ones have to be listed.
- */
-const MANAGEABLE_ROLES = ALL_ROLES.filter((r) => !UNMANAGEABLE_ROLES.includes(r));
 
 /**
  * Local alias kept so existing call sites read unchanged.
@@ -179,21 +170,7 @@ router.get(
  * does not exist.
  */
 const roleSchema = z.object({
-<<<<<<< HEAD
-  /**
-   * DEV is deliberately absent from the accepted values.
-   *
-   * Not an oversight — there is no API path that grants or removes it. The
-   * account exists to be the recovery route when the portal's own admin
-   * screens are the problem, so it is promoted by a hand-run SQL statement
-   * (documented in 12_dev_role_and_comment_lifecycle.sql) and nothing
-   * else. Leaving it out of the enum means a request carrying it is
-   * rejected by validation before any handler sees it.
-   */
-  role: z.enum(MANAGEABLE_ROLES),
-=======
   role: z.enum(ROLES),
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
 });
 
 
@@ -213,16 +190,9 @@ const createUserSchema = z.object({
   // is handed over out-of-band, so it should not also be weak.
   password: z.string().min(12).max(128),
   fullName: z.string().trim().min(2).max(120),
-<<<<<<< HEAD
-  // Same exclusion as roleSchema: an account creation form must not be able
-  // to mint the one role account management cannot subsequently touch.
-  role: z.enum(MANAGEABLE_ROLES).default('STUDENT'),
-=======
   // From ROLES for the same reason as roleSchema. Authorisation is the
   // canGrantRole check in the handler, not this enum.
   role: z.enum(ROLES).default('STUDENT'),
-
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
   matricNumber: z.string().trim().max(50).optional().or(z.literal('')),
   faculty: z.string().trim().max(120).optional().or(z.literal('')),
   department: z.string().trim().max(120).optional().or(z.literal('')),
@@ -415,24 +385,6 @@ router.get(
 const assertCanManage = (actor, target) => {
   if (!target) throw new ApiError(404, 'User not found.');
 
-<<<<<<< HEAD
-  if (target.id === actor.id) {
-    throw new ApiError(
-      400,
-      'You cannot change your own role or status. Ask another admin to do it.'
-    );
-  }
-
-  if (isUnmanageableRole(target)) {
-    throw new ApiError(
-      403,
-      'This account is maintained outside the portal and cannot be modified here.'
-    );
-  }
-
-  if (target.role === 'SUPER_ADMIN' && !isSuperAdminRole(actor)) {
-    throw new ApiError(403, 'Only a super admin can modify another super admin.');
-=======
   /*
    * Delegated to config/roles.js. The two rules above are unchanged — they
    * are now expressed as ranks there — and a third is added with them: a
@@ -451,17 +403,31 @@ const assertCanManage = (actor, target) => {
     // problem), 403 for the rest — preserving the status codes the admin
     // UI already distinguishes.
     throw new ApiError(actor.id === target.id ? 400 : 403, decision.reason);
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
   }
 };
 
 
-/** Refuses to remove the last SUPER_ADMIN, whatever the caller's role. */
+/**
+ * Whether holding `role` means the portal still has someone who can
+ * restore access.
+ *
+ * SUPER_ADMIN_ROLES, not the literal 'SUPER_ADMIN'. A DEV holds every
+ * super-admin permission, so an active DEV *is* someone who can restore
+ * access. Counting only SUPER_ADMIN made the floor below wrong in both
+ * directions: it refused a legitimate demotion while an active DEV was
+ * standing right there, and it gave the last DEV no protection at all.
+ */
+const satisfiesSuperAdminFloor = (role) => SUPER_ADMIN_ROLES.includes(role);
+
+/**
+ * Refuses to remove the last account that can restore access, whatever the
+ * caller's role.
+ */
 const assertNotLastSuperAdmin = async (target) => {
-  if (target.role !== 'SUPER_ADMIN') return;
+  if (!satisfiesSuperAdminFloor(target.role)) return;
 
   const remaining = await prisma.profile.count({
-    where: { role: 'SUPER_ADMIN', isActive: true, id: { not: target.id } },
+    where: { role: { in: [...SUPER_ADMIN_ROLES] }, isActive: true, id: { not: target.id } },
   });
 
   if (remaining === 0) {
@@ -470,6 +436,47 @@ const assertNotLastSuperAdmin = async (target) => {
       'This is the last active super admin. Promote another account first, or the portal will have no one who can restore access.'
     );
   }
+};
+
+/**
+ * Applies an account-management write, lifting the database's DEV guard when
+ * — and only when — the actor is entitled to act on a protected account.
+ *
+ * The triggers installed by 12_dev_role_and_comment_lifecycle.sql refuse to
+ * demote, deactivate or delete a DEV. They have to, because they are the
+ * layer that still holds when the write does not come from this file: a psql
+ * session, a dashboard edit, or an endpoint added later that forgets
+ * assertCanManage.
+ *
+ * But they cannot tell *who* is asking. Prisma connects as the table owner,
+ * so `auth.uid()` is null inside the trigger and "a DEV is retiring a stale
+ * DEV account" is indistinguishable from "a super admin is trying to remove
+ * the recovery account". Without a way to say which it is, the legitimate
+ * DEV-manages-DEV path — permitted by canManageAccount, and the only way a
+ * DEV account can ever be retired — would fail at the database.
+ *
+ * So the decision stays in canManageAccount and is *communicated* to the
+ * trigger. `set_config(..., true)` is transaction-local, which is the whole
+ * reason it is safe: the flag dies with the transaction and cannot leak to
+ * the next request that borrows the same pooled connection. A session-level
+ * SET would be a genuine hole.
+ *
+ * The flag is only set when the target is actually protected, so the
+ * ordinary case — changing a student's role — runs without it and the guard
+ * stays armed.
+ */
+const applyManagedUpdate = async (target, data) => {
+  const select = { id: true, email: true, fullName: true, role: true, isActive: true };
+
+  if (!isProtectedRole(target.role)) {
+    return prisma.profile.update({ where: { id: target.id }, data, select });
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Local to this transaction only — note the trailing `true`.
+    await tx.$executeRaw`select set_config('app.dev_override', 'on', true)`;
+    return tx.profile.update({ where: { id: target.id }, data, select });
+  });
 };
 
 router.patch(
@@ -483,13 +490,6 @@ router.patch(
     const target = await prisma.profile.findUnique({ where: { id: req.params.id } });
     assertCanManage(req.user, target);
 
-<<<<<<< HEAD
-    // Granting SUPER_ADMIN is itself a super-admin action — an ADMIN
-    // promoting themselves a deputy would be a privilege escalation.
-    if (req.body.role === 'SUPER_ADMIN' && !isSuperAdminRole(req.user)) {
-      throw new ApiError(403, 'Only a super admin can grant super admin.');
-    }
-=======
     /*
      * You cannot grant a role you do not hold.
      *
@@ -509,17 +509,11 @@ router.patch(
      * one super admin demote another, with the DB trigger as the backstop.
      */
 
->>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
-
-    if (target.role === 'SUPER_ADMIN' && req.body.role !== 'SUPER_ADMIN') {
+    if (satisfiesSuperAdminFloor(target.role) && !satisfiesSuperAdminFloor(req.body.role)) {
       await assertNotLastSuperAdmin(target);
     }
 
-    const user = await prisma.profile.update({
-      where: { id: req.params.id },
-      data: { role: req.body.role },
-      select: { id: true, email: true, fullName: true, role: true, isActive: true },
-    });
+    const user = await applyManagedUpdate(target, { role: req.body.role });
 
     // Immediately, and before responding. requireAuth caches resolved
     // sessions for a few seconds, so without this a demoted admin would
@@ -549,11 +543,7 @@ router.patch(
 
     if (req.body.isActive === false) await assertNotLastSuperAdmin(target);
 
-    const user = await prisma.profile.update({
-      where: { id: req.params.id },
-      data: { isActive: req.body.isActive },
-      select: { id: true, email: true, fullName: true, role: true, isActive: true },
-    });
+    const user = await applyManagedUpdate(target, { isActive: req.body.isActive });
 
     // Same reasoning as the role change: a deactivated account must lose
     // access now, not once the session cache expires.

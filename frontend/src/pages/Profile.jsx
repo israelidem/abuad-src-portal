@@ -12,6 +12,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import RoleBadge from '../components/RoleBadge.jsx';
 import NotificationSettings from '../components/NotificationSettings.jsx';
+import { roleLabel } from '../lib/roles.js';
 
 
 const FIELDS = [
@@ -22,8 +23,10 @@ const FIELDS = [
 ];
 
 /*
- * SUPER_ADMIN and DEV were missing, so those accounts saw the raw enum
- * ("SUPER_ADMIN") on their own profile via the `?? profile?.role` fallback.
+ * Deliberately more formal than the shared ROLE_LABELS in lib/roles.js:
+ * this is the account holder reading their own profile, not a badge in a
+ * dense list. `roleLabel` is the fallback, so a role added to the hierarchy
+ * shows as "Super Admin" rather than the raw enum.
  */
 const ROLE_LABELS = {
   STUDENT: 'Student',
@@ -83,7 +86,7 @@ export default function Profile() {
         </p>
         <p className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
           <Shield size={15} className="text-slate-400 dark:text-slate-500" />
-          {ROLE_LABELS[profile?.role] ?? profile?.role}
+          {ROLE_LABELS[profile?.role] ?? roleLabel(profile?.role)}
           {/* The badge on the owner's own profile, so an admin can see the
               mark other users see beside their name. Nothing renders for a
               student, keeping the row unchanged for most accounts. */}

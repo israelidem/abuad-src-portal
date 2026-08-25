@@ -34,7 +34,9 @@ const matricNumber = z
  *
  * Deliberately *not* a NOT NULL column. Students who registered before
  * this release have NULLs, and a constraint would either fail to apply or
- * force placeholder data onto real accounts. See 05_dev_role.sql §4.
+ * force placeholder data onto real accounts. See
+ * prisma/sql/12_dev_role_and_comment_lifecycle.sql §2c for the uniqueness
+ * indexes the database does contribute.
  *
  * The empty-string variant is dropped on purpose — `.optional()` plus
  * `z.literal('')` is what made "" acceptable, and keeping either would

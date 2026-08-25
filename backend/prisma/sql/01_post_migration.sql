@@ -303,6 +303,12 @@ alter table public.app_settings       enable row level security;
 alter table public.audit_logs         enable row level security;
 
 -- Helper: is the caller staff?
+--
+-- `role::text`, not a bare enum comparison. This file predates SUPER_ADMIN
+-- (04) and DEV (12), and it is re-runnable — so if it is ever applied after
+-- those, a hardcoded two-role list would silently strip the higher roles of
+-- every RLS permission. Casting to text lets the list name roles whose enum
+-- labels may not exist yet, so the file is safe to apply in any order.
 create or replace function public.is_staff()
 returns boolean
 language sql
@@ -312,7 +318,9 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.profiles
-    where id = auth.uid() and role in ('REP', 'ADMIN') and is_active = true
+    where id = auth.uid()
+      and role::text in ('REP', 'ADMIN', 'SUPER_ADMIN', 'DEV')
+      and is_active = true
   );
 $$;
 
