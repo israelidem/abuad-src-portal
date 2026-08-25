@@ -11,6 +11,10 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getCachedSession, cacheSession } from '../services/authCache.js';
 import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES } from '../config/roles.js';
+<<<<<<< HEAD
+=======
+
+>>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
 
 /**
  * Resolves a bearer token to a profile.
@@ -81,6 +85,7 @@ export const requireRole =
     next();
   };
 
+<<<<<<< HEAD
 // Role lists come from config/roles.js so that adding a role is one edit,
 // not seven. SUPER_ADMIN and DEV are included everywhere ADMIN is: a role
 // that outranks another but holds fewer permissions is a privilege
@@ -89,6 +94,27 @@ export const requireRole =
 export const requireStaff = requireRole(...STAFF_ROLES);
 export const requireAdmin = requireRole(...ADMIN_ROLES);
 export const requireSuperAdmin = requireRole(...SUPER_ADMIN_ROLES);
+=======
+/*
+ * The role lists come from config/roles.js rather than being spelled out
+ * here.
+ *
+ * SUPER_ADMIN is included everywhere ADMIN is, and DEV everywhere
+ * SUPER_ADMIN is — a higher role must never end up with fewer permissions
+ * than the one below it, which is exactly what happens when a hand-written
+ * list somewhere is missed. Deriving all three from one declaration means
+ * adding DEV could not leave a route behind.
+ *
+ * requireSuperAdmin now admits DEV. That is the authorisation layer, not
+ * the UI: every settings, maintenance-mode, audit-trail and
+ * account-creation route already sits behind this middleware, so DEV gains
+ * them server-side and a crafted request from a lesser role still 403s.
+ */
+export const requireStaff = requireRole(...STAFF_ROLES);
+export const requireAdmin = requireRole(...ADMIN_ROLES);
+export const requireSuperAdmin = requireRole(...SUPER_ADMIN_ROLES);
+
+>>>>>>> 6f54ac5b1fc696f234044ae73f1ebdaa72ae9e2b
 
 /**
  * Attaches `req.user` when a valid token is present, but never rejects.
