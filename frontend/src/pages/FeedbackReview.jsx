@@ -82,28 +82,50 @@ function FeedbackTab() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [savingId, setSavingId] = useState(null);
 
-  const load = useCallback(
-    async (nextStatus, signal) => {
-      setLoading(true);
-      try {
-        const data = await feedbackApi.list({ status: nextStatus, limit: 20 }, { signal });
-        setItems(data.items);
-        setCounts(data.counts);
-        setCursor(data.nextCursor);
-      } catch (err) {
-        if (err.name !== 'AbortError') toast.error(err.displayMessage || 'Could not load feedback.');
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [toast],
-  );
+  /**
+   * Switches which status tab is shown.
+   *
+   * Named `selectTab` rather than `changeStatus` because that name is already
+   * taken below by the action that changes *an item's* status — two functions
+   * called changeStatus in one component, one moving the view and one writing to
+   * the API, is a confusion worth avoiding.
+   *
+   * `setLoading(true)` belongs here rather than in the effect below. Setting it
+   * inside the effect body is a state update during the effect's own pass, which
+   * forces an extra render on every dependency change; doing it from the click
+   * that caused the change is both cheaper and where the intent actually is.
+   * The effect then only ever clears it.
+   */
+  const selectTab = useCallback((next) => {
+    setStatus(next);
+    setLoading(true);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    load(status, controller.signal);
-    return () => controller.abort();
-  }, [status, load]);
+    let cancelled = false;
+
+    feedbackApi
+      .list({ status, limit: 20 }, { signal: controller.signal })
+      .then((data) => {
+        if (cancelled) return;
+        setItems(data.items);
+        setCounts(data.counts);
+        setCursor(data.nextCursor);
+      })
+      .catch((err) => {
+        if (cancelled || err.name === 'AbortError') return;
+        toast.error(err.displayMessage || 'Could not load feedback.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [status, toast]);
 
   const loadMore = async () => {
     if (!cursor) return;
@@ -156,7 +178,7 @@ function FeedbackTab() {
             key={s}
             role="tab"
             aria-selected={status === s}
-            onClick={() => setStatus(s)}
+            onClick={() => selectTab(s)}
             className={`flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
               status === s
                 ? 'bg-[#006633] text-white'

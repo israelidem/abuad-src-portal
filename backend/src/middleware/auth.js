@@ -10,7 +10,8 @@ import { supabaseAdmin } from '../lib/supabase.js';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getCachedSession, cacheSession } from '../services/authCache.js';
-import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES } from '../config/roles.js';
+import { securityLog } from '../lib/logger.js';
+import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES, DEV_ROLES } from '../config/roles.js';
 
 /**
  * Resolves a bearer token to a profile.
@@ -99,6 +100,58 @@ export const requireRole =
 export const requireStaff = requireRole(...STAFF_ROLES);
 export const requireAdmin = requireRole(...ADMIN_ROLES);
 export const requireSuperAdmin = requireRole(...SUPER_ADMIN_ROLES);
+
+/**
+ * Restricts a route to accounts holding the Developer permission.
+ *
+ * This is the authorisation boundary for the entire DEV Command Center. It
+ * is the one guard in this file that a SUPER_ADMIN does **not** pass, which
+ * is a deliberate inversion of the "higher rank inherits everything" rule
+ * that governs the three guards above.
+ *
+ * The reason: `requireSuperAdmin` answers "may this account run the
+ * council's portal". `requireDev` answers "is this account the maintainer of
+ * the software". The DEV console exposes the environment manifest, the raw
+ * request/error telemetry, a database record viewer, the emergency controls
+ * and the unfiltered audit stream. Letting the accounts the portal is
+ * administered *by* reach those would make granting the Developer permission
+ * meaningless, so DEV_ROLES is the only list in config/roles.js that stops
+ * short of including SUPER_ADMIN.
+ *
+ * Three properties matter and are asserted in tests/devTools.test.mjs:
+ *
+ *   1. It is applied at the *router* level in routes/dev/index.js, so a
+ *      handler added later cannot be reachable by forgetting a middleware.
+ *      This is the difference between "every DEV endpoint is guarded" as a
+ *      claim and as a structural fact.
+ *
+ *   2. It rejects with the same generic 403 as every other role guard. A
+ *      distinct message ("developer only") would confirm to a probing
+ *      account that the surface exists and what it is.
+ *
+ *   3. A rejection is recorded as a security event. An ADMIN or SUPER_ADMIN
+ *      hitting /api/dev is not a typo — the UI never links there for them —
+ *      so it is the strongest available signal that either a session has
+ *      been taken over or someone is enumerating the API by hand.
+ */
+export const requireDev = (req, _res, next) => {
+  if (!req.user) return next(new ApiError(401, 'Authentication required.'));
+
+  if (!DEV_ROLES.includes(req.user.role)) {
+    securityLog('dev_console_denied', {
+      requestId: req.id,
+      method: req.method,
+      path: req.originalUrl?.split('?')[0],
+      userId: req.user.id,
+      role: req.user.role,
+    });
+
+    // Deliberately the same wording every other guard uses.
+    return next(new ApiError(403, 'You do not have permission to perform this action.'));
+  }
+
+  next();
+};
 
 /**
  * Attaches `req.user` when a valid token is present, but never rejects.

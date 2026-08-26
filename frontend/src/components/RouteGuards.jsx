@@ -66,6 +66,30 @@ export function RequireSuperAdmin() {
   return <Outlet />;
 }
 
+/**
+ * Requires the Developer permission — the DEV Command Center.
+ *
+ * The one guard here that a SUPER_ADMIN does not pass. That is not an oversight:
+ * `DEV_ROLES` in lib/roles.js is the only role list that stops short of
+ * including SUPER_ADMIN, because the console is the software maintainer's
+ * surface rather than a higher tier of portal administration.
+ *
+ * And, as with every guard in this file, it is not the security control. Every
+ * `/api/dev` endpoint sits behind `requireDev` on the server, applied once at
+ * the router so it cannot be forgotten on a new handler. Deleting this guard in
+ * the console would get an admin a blank console full of 403s, not access.
+ */
+export function RequireDev() {
+  const { isAuthenticated, canUseDevTools, resolving } = useAuth();
+  const location = useLocation();
+
+  if (resolving) return <FullPageSpinner label="Checking your permissions…" />;
+  if (!isAuthenticated) return <Navigate to="/login" state={{ from: location }} replace />;
+  if (!canUseDevTools) return <Navigate to="/403" replace />;
+
+  return <Outlet />;
+}
+
 /** Keeps signed-in users away from /login and /signup. */
 export function RedirectIfAuthenticated({ children }) {
   const { isAuthenticated, resolving } = useAuth();

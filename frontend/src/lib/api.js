@@ -299,3 +299,109 @@ export const departmentApi = {
   // distinction rather than claiming "deleted".
   remove: (id) => api.delete(`/api/departments/${id}`),
 };
+
+// ------------------------------------------------------------
+// Developer Tools
+//
+// Every helper here hits /api/dev, which sits behind `requireDev` on the
+// server — applied once at the router, so a new endpoint cannot be reachable
+// by forgetting a middleware. A SUPER_ADMIN calling any of these gets a 403.
+//
+// Named wrappers rather than raw paths for the usual reason, plus one specific
+// to this surface: the mutating calls all take a `confirm` phrase that the
+// server checks, and keeping them in one place makes it obvious which do. A
+// helper without a `confirm` parameter is a read.
+// ------------------------------------------------------------
+
+export const devApi = {
+  /// Cheapest possible proof that the caller holds the Developer permission.
+  /// Used by the console shell to distinguish "not allowed" from "API down"
+  /// before rendering thirty-five broken panels.
+  whoami: (options) => api.get('/api/dev/whoami', options),
+
+  // --- Overview (tool 35) ---
+  overview: (options) => api.get('/api/dev/overview', options),
+  registry: (options) => api.get('/api/dev/registry', options),
+
+  // --- Monitoring (tools 1, 2, 3, 4, 20) ---
+  health: (options) => api.get('/api/dev/health', options),
+  metrics: (options) => api.get('/api/dev/metrics', options),
+  errors: (params, options) => api.get('/api/dev/errors', { ...options, params }),
+  /// Destroys diagnostic evidence, so the server demands the phrase "CLEAR".
+  clearTelemetry: (target, confirm) => api.post('/api/dev/errors/clear', { target, confirm }),
+  requests: (params, options) => api.get('/api/dev/requests', { ...options, params }),
+  dependencies: (options) => api.get('/api/dev/dependencies', options),
+
+  // --- Diagnostics (tools 5, 21, 25, 33) ---
+  apiCatalog: (options) => api.get('/api/dev/api-catalog', options),
+  performance: (params, options) => api.get('/api/dev/performance', { ...options, params }),
+  performanceProbe: (iterations) => api.post('/api/dev/performance/probe', { iterations }),
+  connections: (options) => api.get('/api/dev/connections', options),
+  trace: (requestId, options) =>
+    api.get(`/api/dev/trace/${encodeURIComponent(requestId)}`, options),
+
+  // --- Users (tools 6, 7, 8) ---
+  permissions: (options) => api.get('/api/dev/permissions', options),
+  users: (params, options) => api.get('/api/dev/users', { ...options, params }),
+  user: (id, options) => api.get(`/api/dev/users/${encodeURIComponent(id)}`, options),
+  /// Read-only. No token is minted for the target account; the response is a
+  /// computed description. Audited server-side.
+  viewAs: (id, options) => api.get(`/api/dev/users/${encodeURIComponent(id)}/view-as`, options),
+
+  // --- Reports (tools 9, 10, 32) ---
+  tickets: (params, options) => api.get('/api/dev/tickets', { ...options, params }),
+  ticket: (id, options) => api.get(`/api/dev/tickets/${encodeURIComponent(id)}`, options),
+  audit: (params, options) => api.get('/api/dev/audit', { ...options, params }),
+  auditFacets: (options) => api.get('/api/dev/audit/facets', options),
+  timeline: (params, options) => api.get('/api/dev/timeline', { ...options, params }),
+
+  // --- Notifications (tools 11, 12, 13) ---
+  notifications: (params, options) => api.get('/api/dev/notifications', { ...options, params }),
+  pushState: (options) => api.get('/api/dev/notifications/push-state', options),
+  /// Sends a real notification. `confirm` is only required when targeting
+  /// someone other than yourself, and the server is what enforces that.
+  pushTest: (payload) => api.post('/api/dev/notifications/push-test', payload),
+  notificationQueue: (options) => api.get('/api/dev/notifications/queue', options),
+  pruneSubscriptions: (targets, confirm) =>
+    api.post('/api/dev/notifications/queue/prune', { targets, confirm }),
+
+  // --- Database (tools 14, 15, 29) ---
+  dbDiagnostics: (options) => api.get('/api/dev/db/diagnostics', options),
+  dbModels: (options) => api.get('/api/dev/db/models', options),
+  dbRecords: (params, options) => api.get('/api/dev/db/records', { ...options, params }),
+  orphans: (options) => api.get('/api/dev/orphans', options),
+
+  // --- Configuration (tools 16, 17, 18, 19, 30) ---
+  cache: (options) => api.get('/api/dev/cache', options),
+  clearCache: (payload) => api.post('/api/dev/cache/clear', payload),
+  flags: (options) => api.get('/api/dev/flags', options),
+  createFlag: (payload) => api.post('/api/dev/flags', payload),
+  updateFlag: (key, payload) => api.patch(`/api/dev/flags/${encodeURIComponent(key)}`, payload),
+  /// The confirmation phrase is the flag's own key — a generic word would be
+  /// copy-pasteable between flags.
+  deleteFlag: (key, confirm) =>
+    api.delete(`/api/dev/flags/${encodeURIComponent(key)}`, { body: { confirm } }),
+  evaluateFlag: (key, subject) =>
+    api.post(`/api/dev/flags/${encodeURIComponent(key)}/evaluate`, { subject }),
+  environment: (options) => api.get('/api/dev/environment', options),
+  deployment: (options) => api.get('/api/dev/deployment', options),
+  systemConfig: (options) => api.get('/api/dev/system-config', options),
+
+  // --- Testing (tools 26, 27, 28, 31) ---
+  simulations: (options) => api.get('/api/dev/simulate', options),
+  simulate: (workflow, input) => api.post('/api/dev/simulate', { workflow, input }),
+  testData: (options) => api.get('/api/dev/test-data', options),
+  generateTestData: (payload) => api.post('/api/dev/test-data', payload),
+  /// Must be called before execute: the server recomputes the count and puts it
+  /// in the phrase, so a stale preview cannot be confirmed.
+  cleanupPreview: (payload) => api.post('/api/dev/cleanup/preview', payload),
+  cleanupExecute: (payload) => api.post('/api/dev/cleanup/execute', payload),
+  reconcile: (options) => api.get('/api/dev/reconcile', options),
+  applyReconciliation: (confirm) => api.post('/api/dev/reconcile/apply', { confirm }),
+
+  // --- Emergency (tool 34) ---
+  emergency: (options) => api.get('/api/dev/emergency', options),
+  setMaintenance: (payload) => api.post('/api/dev/emergency/maintenance', payload),
+  setSignups: (payload) => api.post('/api/dev/emergency/signups', payload),
+  revokeSessions: (confirm) => api.post('/api/dev/emergency/revoke-sessions', { confirm }),
+};

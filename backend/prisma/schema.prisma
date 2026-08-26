@@ -140,6 +140,15 @@ model Profile {
 
   settingsUpdates   AppSettings[]
 
+  /// Developer Tools. Named because Profile links to FeatureFlag twice —
+  /// creator and last editor — and Prisma cannot infer which is which.
+  /// SetNull on both sides: retiring the maintainer's account must not
+  /// delete the flags that govern live behaviour.
+  createdFlags      FeatureFlag[]      @relation("FlagCreator")
+  updatedFlags      FeatureFlag[]      @relation("FlagEditor")
+  /// Rows this account generated with the Test Data Generator.
+  testDataMarks     DevTestDataMark[]  @relation("TestDataCreator")
+
   /// Moderation back-relations. Named because Profile already has an
   /// unnamed relation to TicketComment (`comments`, the author side), and
   /// Prisma cannot infer which side a second link belongs to.
@@ -717,4 +726,97 @@ model PortalRating {
   @@unique([userId, promptRound])
   @@index([userId, createdAt])
   @@map("portal_ratings")
+}
+
+// ------------------------------------------------------------
+// DEVELOPER TOOLS
+//
+// Two tables, both DEV-only, both added by
+// prisma/sql/13_dev_tools.sql. See that file for the full reasoning; the
+// short version is that everything else the DEV Command Center shows is
+// derived from data that already exists, and these are the two things that
+// cannot be.
+//
+// The services that read them tolerate the tables being absent (Postgres
+// 42P01) and report the feature as unavailable, so deploying this schema
+// ahead of the SQL degrades one screen instead of breaking the API.
+// ------------------------------------------------------------
+
+/// A runtime toggle, created and retired without a deploy.
+///
+/// Deliberately not another column on AppSettings. Settings are a fixed,
+/// typed, singleton row fully described by config/settingsRegistry.js —
+/// which is what makes that table trustworthy — whereas flags are an open
+/// set whose members come and go. A column per experiment would mean a
+/// migration per experiment.
+model FeatureFlag {
+  /// The identifier source code checks against, and the primary key. A
+  /// surrogate id would only create the possibility of two rows meaning the
+  /// same flag. Shape is CHECK-constrained in SQL to lowercase, dots,
+  /// dashes and underscores, so a key is always safe to embed in code and
+  /// in a URL.
+  key         String   @id
+
+  description String?
+
+  /// The master switch. Wins over `rolloutPercentage`: off means off for
+  /// everyone. That ordering is the whole point of having the column — the
+  /// emergency use of a flag is "turn this off now", and a flag that stayed
+  /// 30% on while disabled would make that button a lie.
+  isEnabled   Boolean  @default(false) @map("is_enabled")
+
+  /// 0..100, CHECK-constrained. Enables a staged rollout, which is the main
+  /// reason to have flags rather than settings. Evaluated by hashing a
+  /// stable per-user key, so a given user's answer does not flicker between
+  /// requests.
+  rolloutPercentage Int  @default(0) @map("rollout_percentage")
+
+  /// Owner, environment scope, a ticket link. Json rather than columns
+  /// because the shape differs per flag and none of it is queried.
+  metadata    Json?
+
+  createdById String?  @map("created_by") @db.Uuid
+  createdBy   Profile? @relation("FlagCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById String?  @map("updated_by") @db.Uuid
+  updatedBy   Profile? @relation("FlagEditor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime @default(now()) @map("created_at")
+  /// Maintained by a database trigger as well as by Prisma, so the
+  /// timestamp is true even when a maintainer edits the row by hand during
+  /// an incident.
+  updatedAt   DateTime @default(now()) @map("updated_at")
+
+  @@index([isEnabled])
+  @@map("feature_flags")
+}
+
+/// A receipt proving one row was created by the Test Data Generator.
+///
+/// The Generator and Safe Data Cleanup are only safe as a pair, and the pair
+/// only works if "this is test data" is recorded authoritatively. Inferring
+/// it from the text of a description is how a cleanup tool eventually
+/// deletes a real student's report that happened to contain the word "test".
+/// Cleanup will not remove anything that is not marked here.
+///
+/// `entityType`/`entityId` are deliberately not foreign keys: a cascade
+/// would erase the mark at the exact moment the row disappears, which is
+/// when cleanup most needs to know the row was disposable.
+model DevTestDataMark {
+  id         String   @id @default(uuid()) @db.Uuid
+  /// Groups one generator run, so cleanup can offer "undo the batch I just
+  /// made" instead of only "remove all test data ever".
+  batch      String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+
+  createdById String? @map("created_by") @db.Uuid
+  createdBy   Profile? @relation("TestDataCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  /// One row cannot be marked twice, so a re-run of a half-failed
+  /// generation cannot make the cleanup preview report more rows than exist.
+  @@unique([entityType, entityId])
+  @@index([batch, createdAt])
+  @@index([entityType, createdAt])
+  @@map("dev_test_data_marks")
 }

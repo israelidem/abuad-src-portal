@@ -24,9 +24,11 @@ import adminRoutes from './src/routes/adminRoutes.js';
 import announcementRoutes from './src/routes/announcementRoutes.js';
 import uploadRoutes from './src/routes/uploadRoutes.js';
 import feedbackRoutes from './src/routes/feedbackRoutes.js';
+import devRoutes from './src/routes/dev/index.js';
 import { maintenanceGuard } from './src/middleware/maintenance.js';
 import { warmPatternCache } from './src/lib/textModeration.js';
 import { BUILTIN_WORDLIST } from './src/config/moderationWordlist.js';
+import { startEventLoopSampler } from './src/services/devTelemetry.js';
 
 const app = express();
 
@@ -92,11 +94,39 @@ app.use('/api/uploads', uploadRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
 
+/*
+ * Developer Tools.
+ *
+ * Mounted last among the API routers, which is cosmetic, and behind its own
+ * authorisation boundary, which is not: routes/dev/index.js applies
+ * `requireAuth, requireDev` with `router.use` before any handler, so every
+ * endpoint under this prefix is DEV-only structurally rather than by each
+ * handler remembering a middleware. See the header of that file for why the
+ * guard is mounted once instead of repeated sixty times.
+ *
+ * Note what this prefix inherits from the lines above: `apiLimiter`, so the
+ * console cannot be used to bypass rate limiting, and `maintenanceGuard`,
+ * which DEV passes because DEV is staff — a maintainer must be able to use the
+ * emergency controls to turn maintenance mode *off*.
+ */
+app.use('/api/dev', devRoutes);
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
 const server = app.listen(env.port, () => {
   logger.info('server.started', { port: env.port, env: env.nodeEnv });
+
+  /*
+   * Start sampling event-loop lag for the DEV Command Center's metrics and
+   * performance tools.
+   *
+   * After listen() for the same reason as the pattern warm-up below, though the
+   * cost here is a single unref'd timer rather than seconds of CPU. The timer is
+   * unref'd inside the sampler so it can never be the reason a container refuses
+   * to exit on SIGTERM — a diagnostic must not outlive the thing it diagnoses.
+   */
+  startEventLoopSampler();
 
   /**
    * Pre-compile the moderation patterns.

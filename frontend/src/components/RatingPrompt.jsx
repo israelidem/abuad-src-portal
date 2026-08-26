@@ -155,6 +155,49 @@ export default function RatingPrompt() {
     }
   }, []);
 
+  /**
+   * Submits an answer.
+   *
+   * Declared here, above the focus-management effect, because that effect's
+   * Escape handler calls `dismiss` — which calls this. Defining them below the
+   * effect worked at runtime (the handler only runs after the whole component
+   * body has evaluated) but reads as a use-before-declaration, and it forced the
+   * effect's dependency list to be silenced with an eslint-disable. Hoisting all
+   * three into `useCallback` lets the effect declare the dependency honestly.
+   */
+  const send = useCallback(
+    async (payload) => {
+      setSubmitting(true);
+      try {
+        await feedbackApi.submitRating({
+          ...payload,
+          appVersion: import.meta.env.VITE_APP_VERSION || undefined,
+        });
+        return true;
+      } catch (err) {
+        /**
+         * 409 means the server already has an answer for this round — a
+         * double submit, or another tab got there first. That is not a
+         * failure the user needs to see, so close quietly.
+         */
+        if (err.status === 409) return true;
+        toast.error(err.displayMessage || 'Could not save your rating.');
+        return false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [toast]
+  );
+
+  const dismiss = useCallback(async () => {
+    // Snooze locally first, so closing feels instant even if the request
+    // is slow, and so a failed request still stops the nagging today.
+    writeSnooze(Date.now() + 24 * 60 * 60 * 1000);
+    close();
+    await send({ dismissed: true });
+  }, [close, send]);
+
   /** Focus management, Escape, Tab cycling, and scroll lock while open. */
   useEffect(() => {
     if (!open) return undefined;
@@ -197,38 +240,7 @@ export default function RatingPrompt() {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const send = async (payload) => {
-    setSubmitting(true);
-    try {
-      await feedbackApi.submitRating({
-        ...payload,
-        appVersion: import.meta.env.VITE_APP_VERSION || undefined,
-      });
-      return true;
-    } catch (err) {
-      /**
-       * 409 means the server already has an answer for this round — a
-       * double submit, or another tab got there first. That is not a
-       * failure the user needs to see, so close quietly.
-       */
-      if (err.status === 409) return true;
-      toast.error(err.displayMessage || 'Could not save your rating.');
-      return false;
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const dismiss = async () => {
-    // Snooze locally first, so closing feels instant even if the request
-    // is slow, and so a failed request still stops the nagging today.
-    writeSnooze(Date.now() + 24 * 60 * 60 * 1000);
-    close();
-    await send({ dismissed: true });
-  };
+  }, [open, dismiss]);
 
   const submit = async (event) => {
     event.preventDefault();

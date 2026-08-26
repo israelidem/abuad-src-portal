@@ -26,6 +26,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { logger } from '../lib/logger.js';
+import { recordRequest } from '../services/devTelemetry.js';
+import { ipBucket } from './rateLimiter.js';
 
 /**
  * Paths that would otherwise dominate the log.
@@ -59,6 +61,41 @@ export const requestContext = (req, res, next) => {
   res.on('finish', () => {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
 
+    // `originalUrl` minus the query string keeps ticket ids in (useful) and
+    // search terms out (private). Computed once and shared with the
+    // telemetry ring below so the two can never disagree about what path a
+    // request hit.
+    const path = req.originalUrl.split('?')[0];
+
+    /*
+     * Fed to the DEV Command Center's request inspector, error log, profiler
+     * and trace search.
+     *
+     * Deliberately *before* the quiet-path early return below: the access log
+     * suppresses /health because the keep-alive workflow would bury real
+     * traffic in it, but "is the keep-alive ping actually arriving, and how
+     * long is it taking" is a question the health dashboard is opened to
+     * answer. The ring is fixed-capacity, so recording everything costs
+     * nothing that grows.
+     *
+     * No bodies and no query strings — same rule as this file's header, and
+     * the reason the telemetry service re-strips the query itself.
+     */
+    recordRequest({
+      requestId: req.id,
+      method: req.method,
+      path,
+      status: res.statusCode,
+      durationMs,
+      userId: req.user?.id ?? null,
+      role: req.user?.role ?? null,
+      // The /64-collapsed bucket, not the raw address: a diagnostic list read
+      // by a developer should not double as a record of where students
+      // browse from, and the bucket still answers "these all came from one
+      // client".
+      ip: ipBucket(req.ip),
+    });
+
     const quiet = QUIET_PATHS.has(req.path) && res.statusCode < 400;
     const slow = durationMs >= SLOW_MS;
     if (quiet && !slow) return;
@@ -72,9 +109,8 @@ export const requestContext = (req, res, next) => {
       method: req.method,
       // `req.route?.path` would give the pattern rather than the resolved
       // URL, but it's unset for 404s — the exact case where the path
-      // matters most. originalUrl minus the query string keeps ticket ids
-      // in (useful) and search terms out (private).
-      path: req.originalUrl.split('?')[0],
+      // matters most.
+      path,
       status: res.statusCode,
       durationMs: Math.round(durationMs),
       // Present only once auth middleware has run, which is the point:

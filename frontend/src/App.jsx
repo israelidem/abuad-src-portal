@@ -24,6 +24,7 @@ import {
   RequireStaff,
   RequireAdmin,
   RequireSuperAdmin,
+  RequireDev,
   RedirectIfAuthenticated,
 } from './components/RouteGuards.jsx';
 
@@ -49,6 +50,17 @@ const Announcements = lazy(() => import('./pages/Announcements.jsx'));
 const TrackTicket = lazy(() => import('./pages/TrackTicket.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 const Forbidden = lazy(() => import('./pages/Forbidden.jsx'));
+
+/**
+ * The DEV Command Center.
+ *
+ * One lazy import for the shell; the thirty-five tool panels are themselves
+ * lazily loaded per category inside it. Nothing here is downloaded by a student
+ * or by an admin — the same reasoning that keeps Recharts out of the student
+ * bundle, applied to a console that only one account can open.
+ */
+const DevConsole = lazy(() => import('./pages/dev/DevConsole.jsx'));
+const DevToolView = lazy(() => import('./pages/dev/DevToolView.jsx'));
 
 export default function App() {
   return (
@@ -130,6 +142,31 @@ export default function App() {
                   {/* SUPER_ADMIN only — can lock everyone out */}
                   <Route element={<RequireSuperAdmin />}>
                     <Route path="admin/settings" element={<PortalSettings />} />
+                  </Route>
+
+                  {/*
+                    DEV only — the Command Center.
+                    ----------------------------
+                    Deliberately not nested under /admin. It is not a deeper tier
+                    of portal administration: a SUPER_ADMIN cannot open it, which
+                    would read as an inconsistency if it sat inside the admin
+                    section. `RequireDev` is the only guard here that the rank
+                    hierarchy does not satisfy.
+
+                    Two paths, one shell. `/dev` is the Command Center and
+                    `/dev/:toolId` is every other tool, resolved from the shared
+                    registry — so adding a tool changes no routing.
+
+                    This guard is a courtesy. Every /api/dev endpoint sits behind
+                    `requireDev` on the server, applied once at the router in
+                    backend/src/routes/dev/index.js, so removing this guard in the
+                    browser yields a console full of 403s rather than access.
+                  */}
+                  <Route element={<RequireDev />}>
+                    <Route path="dev" element={<DevConsole />}>
+                      <Route index element={<DevToolView />} />
+                      <Route path=":toolId" element={<DevToolView />} />
+                    </Route>
                   </Route>
 
                   <Route path="403" element={<Forbidden />} />

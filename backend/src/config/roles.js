@@ -88,6 +88,29 @@ export const ADMIN_ROLES = atLeast('ADMIN');
 export const SUPER_ADMIN_ROLES = atLeast('SUPER_ADMIN');
 
 /**
+ * DEV and above — the Developer Tools console and every `/api/dev` endpoint.
+ *
+ * This is the one list in this file that a SUPER_ADMIN is *not* in, and that
+ * is the whole point of it. Every other constant here answers "can this
+ * account run the council's portal"; this one answers "is this account the
+ * maintainer of the software". The two are deliberately different questions:
+ * the DEV console reads the environment manifest, the raw audit stream, the
+ * database record viewer and the emergency controls, and a council admin
+ * being able to reach those would make "grant the Developer permission"
+ * meaningless.
+ *
+ * Written as `atLeast('DEV')` rather than the literal `['DEV']` for the same
+ * reason as every other list in this file: if a role is ever inserted above
+ * DEV it inherits the console automatically instead of silently ending up
+ * with fewer permissions than the role beneath it — the exact mistake
+ * migration 04 made with SUPER_ADMIN.
+ *
+ * Consumed by requireDev in middleware/auth.js. Nothing else should test
+ * `role === 'DEV'` to make an authorisation decision.
+ */
+export const DEV_ROLES = atLeast('DEV');
+
+/**
  * Roles that account management cannot touch from a lower rank.
  *
  * The API refuses to change the role of, deactivate, or delete an account
@@ -141,6 +164,20 @@ export const isSuperAdminRole = (user) => hasRole(user, 'SUPER_ADMIN');
 /** DEV only. Not a permission check — see the predicates above for those. */
 export const isDevRole = (user) =>
   (typeof user === 'string' ? user : user?.role) === 'DEV';
+
+/**
+ * Whether an account holds the Developer permission, i.e. may reach the DEV
+ * Command Center and the `/api/dev` surface.
+ *
+ * Distinct from `isDevRole` on purpose. `isDevRole` asks "is this account
+ * literally the DEV role", which is the question the account-protection
+ * rules need. This asks "does this account have developer *permission*",
+ * which is a rank question and therefore survives a future role being added
+ * above DEV.
+ *
+ * A SUPER_ADMIN is false here, deliberately and by requirement.
+ */
+export const hasDevAccess = (user) => hasRole(user, 'DEV');
 
 /** True when `role` is one the portal protects from lower-ranked admins. */
 export const isProtectedRole = (role) =>

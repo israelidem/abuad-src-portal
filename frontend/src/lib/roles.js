@@ -63,6 +63,29 @@ export const ADMIN_ROLES = atLeast('ADMIN');
 export const SUPER_ADMIN_ROLES = atLeast('SUPER_ADMIN');
 
 /**
+ * DEV and above — the DEV Command Center.
+ *
+ * Mirrors DEV_ROLES in backend/src/config/roles.js, and is the one list here
+ * that a SUPER_ADMIN is *not* in. Every other constant in this file follows
+ * "higher rank inherits everything"; this one deliberately does not, because it
+ * answers a different question — not "may this account run the portal" but "is
+ * this account the maintainer of the software".
+ *
+ * The console reads the environment manifest, the raw request and error
+ * telemetry, a database record viewer and the emergency controls. A council
+ * admin reaching those would make granting the Developer permission
+ * meaningless.
+ *
+ * As with everything else in this file: THIS IS NOT AUTHORISATION. `requireDev`
+ * on the server decides, and it refuses a SUPER_ADMIN with a 403 whatever the
+ * client believes. This exists so the console is not linked for accounts that
+ * would only reach a 403, and — just as importantly — so it *is* linked for the
+ * account that can use it. The bug this file's header describes was a DEV
+ * account authorised by every endpoint and locked out by its own navigation.
+ */
+export const DEV_ROLES = atLeast('DEV');
+
+/**
  * Roles that account management cannot touch from a lower rank.
  *
  * Mirrors PROTECTED_ROLES on the server. Used to render a DEV's row as a
@@ -92,6 +115,16 @@ export const isSuperAdminRole = (user) => hasRole(user, 'SUPER_ADMIN');
 
 /** DEV only. Not a permission check — use the predicates above for those. */
 export const isDevRole = (user) => (typeof user === 'string' ? user : user?.role) === 'DEV';
+
+/**
+ * Whether an account holds the Developer permission.
+ *
+ * Mirrors `hasDevAccess` on the server. Distinct from `isDevRole`: that one asks
+ * "is this literally the DEV role", which is what the account-protection rules
+ * need, while this is a rank question and so survives a role being added above
+ * DEV. They give the same answer today; they would not if the hierarchy grew.
+ */
+export const hasDevAccess = (user) => hasRole(user, 'DEV');
 
 /** True when `role` is protected from lower-ranked admins. */
 export const isProtectedRole = (role) =>

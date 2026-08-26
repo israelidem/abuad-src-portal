@@ -88,15 +88,28 @@ export const uploadAttachment = async (file, userId, { anonymous = false } = {})
   try {
     auth = await api.post('/api/uploads/signature', { kind: 'ticket', anonymous });
   } catch (err) {
-    // 503 means Cloudinary is not configured on the server. Say something
-    // the user can act on instead of surfacing a raw status code.
+    /*
+     * The user-facing message replaces the status code, and `cause` keeps the
+     * original error attached.
+     *
+     * Without it the API error — including its `requestId` — was discarded, so
+     * "Could not start upload" was untraceable: the request that actually failed
+     * could not be found in the logs or in the developer console's trace search.
+     * Re-throwing with a cause preserves that chain while still showing the user
+     * something they can act on.
+     */
     if (err?.status === 503) {
-      throw new Error('Image uploads are temporarily unavailable. You can submit without a photo.');
+      throw new Error(
+        'Image uploads are temporarily unavailable. You can submit without a photo.',
+        { cause: err }
+      );
     }
     if (err?.status === 429) {
-      throw new Error('Too many uploads just now. Please wait a moment and try again.');
+      throw new Error('Too many uploads just now. Please wait a moment and try again.', {
+        cause: err,
+      });
     }
-    throw new Error(`Could not start upload for ${file.name}. Please try again.`);
+    throw new Error(`Could not start upload for ${file.name}. Please try again.`, { cause: err });
   }
 
   // Step 2: the bytes. Every signed field must be sent back exactly as

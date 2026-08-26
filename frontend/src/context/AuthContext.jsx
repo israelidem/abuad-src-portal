@@ -13,7 +13,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { authApi } from '../lib/api.js';
-import { isStaffRole, isAdminRole, isSuperAdminRole, isDevRole } from '../lib/roles.js';
+import { isStaffRole, isAdminRole, isSuperAdminRole, isDevRole, hasDevAccess } from '../lib/roles.js';
 
 const AuthContext = createContext(null);
 
@@ -234,6 +234,26 @@ export function AuthProvider({ children }) {
       isAdmin: isAdminRole(profile),
       isStaff: isStaffRole(profile),
       isDev: isDevRole(profile),
+      /*
+       * The Developer Tools flag.
+       *
+       * Deliberately separate from the three above, and deliberately *not*
+       * satisfied by a SUPER_ADMIN. Those three follow the rank hierarchy — a
+       * higher role holds everything a lower one does — and this one does not,
+       * because the DEV console is not a higher tier of portal administration.
+       * It is the maintainer's surface: environment configuration, raw request
+       * and error telemetry, a database record viewer, the emergency controls.
+       *
+       * `isDev` above gives the same answer today. They are both kept because
+       * they mean different things: `isDev` is "is this account the protected
+       * DEV role", used for account-management rendering, and this is "does this
+       * account have developer permission", which is a rank question that would
+       * still be correct if a role were added above DEV.
+       *
+       * As ever, this decides only what renders. `requireDev` on the server
+       * refuses a SUPER_ADMIN with 403 regardless of what this returns.
+       */
+      canUseDevTools: hasDevAccess(profile),
       role: profile?.role ?? null,
 
       signIn,

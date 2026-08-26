@@ -72,6 +72,41 @@ export const changes = (before = {}, after = {}) => {
 };
 
 /**
+ * Reserved metadata key holding the request id that produced the row.
+ *
+ * A constant rather than a literal because two places need to agree on it:
+ * the writer below, and `auditChanges()`, which strips it back out so a
+ * previous/new-value diff does not grow a phantom "requestId" field.
+ */
+export const AUDIT_REQUEST_ID_KEY = 'requestId';
+
+/** Merges the request id into the caller's metadata. */
+const withRequestId = (req, metadata) => {
+  const requestId = req?.id ?? null;
+
+  if (!metadata) return requestId ? { [AUDIT_REQUEST_ID_KEY]: requestId } : undefined;
+  if (!requestId) return metadata;
+
+  // Caller's own fields win. The id is bookkeeping, and silently overwriting
+  // a recorded value with it would be a worse bug than losing the id.
+  return { [AUDIT_REQUEST_ID_KEY]: requestId, ...metadata };
+};
+
+/**
+ * The caller-supplied part of an audit row's metadata.
+ *
+ * Use this rather than reading `metadata` directly when presenting a
+ * previous/new value diff, so the reserved request id does not appear as
+ * though somebody changed a field called "requestId".
+ */
+export const auditChanges = (metadata) => {
+  if (!metadata || typeof metadata !== 'object') return metadata ?? null;
+
+  const { [AUDIT_REQUEST_ID_KEY]: _ignored, ...rest } = metadata;
+  return Object.keys(rest).length ? rest : null;
+};
+
+/**
  * Records an administrative action.
  *
  * @param req          Express request — supplies actor, IP and request id.
@@ -90,7 +125,23 @@ export const recordAudit = async (req, action, entityType, entityId, metadata) =
         action,
         entityType,
         entityId: entityId ?? null,
-        metadata: metadata ?? undefined,
+        /*
+         * The request id travels with the row.
+         *
+         * Without it the audit trail and the access log were two separate
+         * universes: the log could say a request 500'd and the trail could
+         * say a setting changed, and nothing tied the two together. The DEV
+         * console's Request/Trace ID Search exists to answer "what happened
+         * during this one request", and it can only do that if the audit
+         * rows carry the id.
+         *
+         * Stored under a reserved `requestId` key alongside the caller's
+         * metadata rather than in a new column: adding a column would mean a
+         * migration on the busiest write path in the audit system for a field
+         * that is only ever read by one diagnostic screen. Readers that want
+         * the diff on its own use `auditChanges()` below.
+         */
+        metadata: withRequestId(req, metadata),
         ipAddress: req.ip,
       },
     });

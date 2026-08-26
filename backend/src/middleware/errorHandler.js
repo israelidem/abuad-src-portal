@@ -8,6 +8,7 @@
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { logger, securityLog } from '../lib/logger.js';
+import { recordError } from '../services/devTelemetry.js';
 
 export const notFoundHandler = (req, _res, next) => {
   next(new ApiError(404, `Route not found: ${req.method} ${req.originalUrl}`));
@@ -79,6 +80,33 @@ export const errorHandler = (err, req, res, _next) => {
       status: statusCode,
       userId: req.user?.id,
       err,
+    });
+
+    /*
+     * Also kept in the in-process ring the DEV Command Center reads, so the
+     * Global Error Log can answer "what broke this afternoon" without shell
+     * access to the log drain.
+     *
+     * `err.message` rather than the client-facing `message`: in production
+     * the latter has already been replaced with the generic "an unexpected
+     * error occurred", which is exactly the wording that makes an error log
+     * useless. This buffer is reachable only through requireDev, so the real
+     * message is appropriate there and never reaches a student.
+     *
+     * The stack is included for the same reason and truncated by the
+     * telemetry service. Nothing user-supplied is stored.
+     */
+    recordError({
+      requestId: req.id,
+      method: req.method,
+      path: req.originalUrl.split('?')[0],
+      status: statusCode,
+      name: err.name ?? 'Error',
+      message: err.message ?? '',
+      code: err.code ?? null,
+      stack: err.stack ?? null,
+      userId: req.user?.id ?? null,
+      role: req.user?.role ?? null,
     });
   } else if (statusCode === 401 || statusCode === 403) {
     // Separated out because these are the lines that answer "is someone

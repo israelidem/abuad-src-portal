@@ -26,6 +26,7 @@ import {
   Code2,
   MessageSquareWarning,
   Star,
+  Terminal,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { adminApi } from '../lib/api.js';
@@ -73,6 +74,19 @@ const ADMIN_NAV = [
   { to: '/admin/feedback', label: 'Feedback & ratings', icon: Star, access: 'staff' },
   { to: '/admin/departments', label: 'Departments', icon: Building2, access: 'admin' },
   { to: '/admin/settings', label: 'Portal settings', icon: Settings, access: 'superadmin' },
+  /**
+   * The DEV Command Center.
+   *
+   * Sits at the bottom of the admin menu rather than in its own top-level link:
+   * for the one account that can see it, it belongs with the other
+   * administrative destinations, and a permanent extra item in a header that is
+   * already tight on a phone would cost every other user nothing but space.
+   *
+   * `access: 'dev'` is the only value here that a super admin does not satisfy.
+   * That is the same asymmetry as `requireDev` on the server — see DEV_ROLES in
+   * lib/roles.js — and it is why this is not `access: 'superadmin'`.
+   */
+  { to: '/dev', label: 'Developer tools', icon: Terminal, access: 'dev' },
 ];
 
 const linkClass = ({ isActive }) =>
@@ -152,7 +166,8 @@ function AdminMenu({ items }) {
 }
 
 export default function Layout() {
-  const { isAuthenticated, isStaff, isAdmin, isSuperAdmin, profile, signOut } = useAuth();
+  const { isAuthenticated, isStaff, isAdmin, isSuperAdmin, canUseDevTools, profile, signOut } =
+    useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [maintenance, setMaintenance] = useState(null);
@@ -185,8 +200,13 @@ export default function Layout() {
   });
 
   // Portal settings can lock everyone out, so it stays SUPER_ADMIN-only —
-  // matching RequireSuperAdmin on the route itself.
+  // matching RequireSuperAdmin on the route itself. The developer console is
+  // narrower still: `canUseDevTools` is false for a super admin, deliberately,
+  // because the console is the maintainer's surface rather than a higher admin
+  // tier. Hiding it from accounts the API would refuse avoids offering a link
+  // that only leads to a 403.
   const adminLinks = ADMIN_NAV.filter((item) => {
+    if (item.access === 'dev') return canUseDevTools;
     if (item.access === 'superadmin') return isSuperAdmin;
     if (item.access === 'admin') return isAdmin;
     return isStaff;

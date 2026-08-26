@@ -40,7 +40,7 @@ import { getSettings, updateSettings } from '../services/settingsService.js';
 import { invalidateUser } from '../services/authCache.js';
 import { settingsSchema } from '../validators/settingsSchemas.js';
 import { settingsManifest, toPublicSettings } from '../config/settingsRegistry.js';
-import { recordAudit, changes } from '../services/auditService.js';
+import { recordAudit, changes, auditChanges } from '../services/auditService.js';
 import {
   MODERATION_STATUS,
   MODERATION_ACTION,
@@ -1333,7 +1333,11 @@ router.get(
           : null,
         action: e.action,
         target: { type: e.entityType, id: e.entityId },
-        changes: e.metadata ?? null,
+        // Caller-supplied fields only. recordAudit also stores the request
+        // id in metadata; surfacing it here would make every row look as
+        // though a field called "requestId" had been edited.
+        changes: auditChanges(e.metadata),
+        requestId: e.metadata?.requestId ?? null,
         ipAddress: e.ipAddress,
         timestamp: e.createdAt,
       })),

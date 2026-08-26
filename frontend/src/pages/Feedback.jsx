@@ -65,23 +65,44 @@ export default function Feedback() {
   const [mine, setMine] = useState([]);
   const [loadingMine, setLoadingMine] = useState(true);
 
-  const loadMine = useCallback(async (signal) => {
-    try {
-      const data = await feedbackApi.mine({ signal });
-      setMine(data.items);
-    } catch (err) {
-      // An unmount mid-flight is not a failure worth a toast.
-      if (err.name !== 'AbortError') setMine([]);
-    } finally {
-      if (!signal?.aborted) setLoadingMine(false);
-    }
-  }, []);
+  /**
+   * Bumped to refetch "my reports".
+   *
+   * The list is loaded on mount and again after a successful submission. Those
+   * are two different contexts — an effect and an event handler — and the
+   * previous shape (one `loadMine` function that set state, called from both)
+   * meant the effect was updating state synchronously in its own body, which
+   * forces an extra render pass on every dependency change.
+   *
+   * A counter separates the two concerns: the effect owns every write to `mine`
+   * and can therefore drop a response that arrives after unmount, while the
+   * submit handler just asks for a refresh.
+   */
+  const [mineNonce, setMineNonce] = useState(0);
+  const reloadMine = useCallback(() => setMineNonce((value) => value + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadMine(controller.signal);
-    return () => controller.abort();
-  }, [loadMine]);
+    let cancelled = false;
+
+    feedbackApi
+      .mine({ signal: controller.signal })
+      .then((data) => {
+        if (!cancelled) setMine(data.items);
+      })
+      .catch((err) => {
+        // An unmount mid-flight is not a failure worth reporting.
+        if (!cancelled && err.name !== 'AbortError') setMine([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMine(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [mineNonce]);
 
   const handleFile = (event) => {
     const file = event.target.files?.[0];
@@ -153,7 +174,7 @@ export default function Feedback() {
       setDescription('');
       setScreenshot(null);
       setCategory('BUG');
-      loadMine();
+      reloadMine();
     } catch (err) {
       /**
        * A failed submit after a successful upload would otherwise leave the

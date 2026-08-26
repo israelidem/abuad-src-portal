@@ -29,7 +29,7 @@
 
 import { BadgeCheck, Code2 } from 'lucide-react';
 
-import { ROLE_LABELS, roleLabel } from '../lib/roles.js';
+import { roleLabel } from '../lib/roles.js';
 
 /**
  * How each verified role is drawn. The *set* of verified roles is
@@ -69,13 +69,18 @@ const BADGES = {
 };
 
 /**
- * Re-exported so existing importers keep working. The definition lives in
- * lib/roles.js — there were three copies of this map, which is how one of
- * them ends up missing a role.
+ * Which badge a role gets, or null.
+ *
+ * Module-local, and no longer exported. It was exported alongside the two
+ * components in this file, which breaks Fast Refresh: React cannot tell whether
+ * a change to a plain function is safe to hot-swap, so it reloads the tree and
+ * every open form loses its state. Nothing outside this file used it.
+ *
+ * The `ROLE_LABELS` re-export that sat here has gone for the same reason. It was
+ * a shim for importers that had already moved to lib/roles.js — which is where
+ * every current consumer, including the developer console, imports it from.
  */
-export { ROLE_LABELS };
-
-export const badgeFor = (role) => BADGES[role] ?? null;
+const badgeFor = (role) => BADGES[role] ?? null;
 
 /**
  * The badge on its own, for the rare spot that already renders a name and
