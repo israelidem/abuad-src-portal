@@ -352,6 +352,42 @@ export const ticketInclude = {
   _count: { select: { comments: true, votes: true } },
 };
 
+/**
+ * The lighter include used by the ticket *list*.
+ *
+ * WHY A SECOND SHAPE
+ * ------------------------------------------------------------
+ * Prisma loads each relation as its own query, so `ticketInclude` costs five
+ * extra round trips per page. On a detail view that is the right trade — every
+ * one of those relations is rendered. On the list it was waste: TicketCard reads
+ * only the author and the department. `attachments`, `rating` and `assignedTo`
+ * were fetched, serialised, gzipped and sent for twenty tickets so that nothing
+ * could display them.
+ *
+ * `_count` is the interesting omission. It recomputes what
+ * `tickets.upvote_count` and `tickets.comment_count` already hold — columns the
+ * database maintains by trigger, that this codebase trusts enough to *sort* the
+ * public board on (see buildOrderBy), and that `serialiseTicket` already falls
+ * back to. Trusting them for ordering while recounting them for display was
+ * inconsistent in the direction that costs a query; the Reconciliation Tool in
+ * the DEV console exists to catch drift in exactly these two columns, which is
+ * the safety net that makes trusting them reasonable.
+ *
+ * `votes` is included as a *filtered* relation rather than fetched separately.
+ * The list route used to issue its own `ticketVote.findMany` after the page came
+ * back, which could not start until the ids were known — a strictly serial round
+ * trip. Nesting it here means Prisma batches it with the other relations.
+ * Callers pass the viewer id; an anonymous caller gets no vote relation at all,
+ * which is correct since there is nobody to have voted.
+ */
+export const ticketListInclude = (viewerId = null) => ({
+  author: { select: authorSelect },
+  departmentRef: { select: { id: true, name: true, slug: true } },
+  ...(viewerId
+    ? { votes: { where: { userId: viewerId }, select: { id: true }, take: 1 } }
+    : {}),
+});
+
 
 /**
  * Converts a ticket row into an API response.

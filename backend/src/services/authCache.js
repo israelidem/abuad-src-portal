@@ -53,13 +53,45 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Six seconds.
+ * Thirty seconds.
  *
- * Long enough to cover one page's burst of parallel requests (and a user
- * clicking around), short enough that a stale profile is a non-event. The
- * invalidation hooks handle correctness; the TTL is only a backstop.
+ * WHY IT WAS RAISED FROM SIX
+ * ------------------------------------------------------------
+ * Six seconds covered one page's burst of parallel requests and nothing else.
+ * Every action after a short pause — clicking into a ticket, posting a comment,
+ * changing a filter — landed on a cold cache and paid a full
+ * `supabaseAdmin.auth.getUser` round trip to Supabase Auth before the handler
+ * ran. At 200–400ms that was the largest avoidable cost in the API, on a request
+ * whose own database work is often under 100ms.
+ *
+ * WHAT STILL MAKES THIS CORRECT
+ * ------------------------------------------------------------
+ * The TTL was never the mechanism. Three others are, and none has changed:
+ *
+ *   - Privilege changes invalidate explicitly. `invalidateUser` is called by the
+ *     role change and deactivation endpoints (routes/adminRoutes.js), the
+ *     profile update (routes/authRoutes.js) and the department staffing
+ *     endpoints (routes/departmentRoutes.js), so a demoted admin loses admin
+ *     rights on their next request rather than when a timer lapses.
+ *   - An entry can never outlive its token: `expiresAt` is capped by the JWT's
+ *     own `exp`, so an expired token is re-verified whatever the TTL says.
+ *   - Only verified tokens are cached, so a longer TTL cannot make a bad token
+ *     look valid for longer — it was never valid at all.
+ *
+ * THE COST, STATED PLAINLY
+ * ------------------------------------------------------------
+ * A privilege change made *outside* the API — editing `profiles.role` or
+ * `is_active` directly in the database — now takes up to 30 seconds to bite
+ * instead of 6. That is the whole of the difference, and it is why this stayed
+ * in the seconds range rather than going to minutes: the original design note
+ * (and the test that guards it) is right that at minutes, correctness would rest
+ * on the invalidation hooks alone and a missed hook would become a lingering
+ * privilege. Thirty seconds keeps a hand-edited deactivation inside the window
+ * somebody would wait before checking whether it had worked, and the DEV
+ * console's emergency control clears every entry instantly when that is not
+ * good enough.
  */
-const TTL_MS = 6_000;
+const TTL_MS = 30_000;
 
 /**
  * Cap on tracked sessions.

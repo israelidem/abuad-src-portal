@@ -101,6 +101,51 @@ body {
   word-break: break-word;
 }
 
+/*
+ * Recharts focus outline.
+ *
+ * Recharts puts `tabindex="0"` and `role="application"` on its wrapper so a
+ * keyboard user can reach the chart. That is correct and worth keeping — but it
+ * means a *mouse* click also focuses the element, and the browser then draws its
+ * default focus ring: a hard black rectangle around the whole chart that appears
+ * on click and stays until you click elsewhere. On the analytics page that reads
+ * as a rendering fault rather than as focus.
+ *
+ * The fix is not to remove the outline, which would leave keyboard users with no
+ * indication of where they are. `:focus-visible` is exactly the distinction
+ * needed: the browser applies it for keyboard focus and withholds it for a
+ * pointer click, so the ring appears when it is useful and not when it is noise.
+ *
+ * The visible ring is the portal's forest green with an offset, matching the
+ * focus treatment on buttons and inputs, rather than the platform default.
+ */
+.recharts-wrapper:focus {
+  outline: none;
+}
+
+.recharts-wrapper:focus-visible {
+  outline: 2px solid #006633;
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+/*
+ * The inner surface as well.
+ *
+ * The `<svg class="recharts-surface">` is a separate focusable node in some
+ * chart types, and a click landing on it produces the same black box. Handled
+ * identically so no chart is left with the default ring depending on which
+ * element the pointer happened to hit.
+ */
+.recharts-surface:focus {
+  outline: none;
+}
+
+.recharts-surface:focus-visible {
+  outline: 2px solid #006633;
+  outline-offset: 2px;
+}
+
 /* Respect users who have asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

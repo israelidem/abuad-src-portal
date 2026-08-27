@@ -15,15 +15,46 @@
  *     claiming "deleted" either way.
  *   - Inactive departments stay listed here but disappear from the
  *     student submission form.
+ *
+ * WHY THIS SCREEN READ AS DORMANT, AND WHAT CHANGED
+ * ------------------------------------------------------------
+ * Every desk showed "0 reports" at the top of an alphabetical list. That was
+ * true of the first four and false of three others further down, so the page
+ * looked broken while actually being accurate-but-useless: a *total* count is a
+ * historical figure, and the number an admin acts on is how many reports are
+ * still open.
+ *
+ * The bigger gap was staffing. `profiles.department_id` — the account's SRC desk
+ * — existed in the schema with nothing able to write it, so every desk had zero
+ * staff and no way to gain any. Reports could only be routed to a desk, never to
+ * a person, and "who covers Welfare?" had no answer anywhere in the portal.
+ *
+ * So each desk now shows open reports, total reports and its staff list, and can
+ * have people added to and removed from it. A desk with open reports and nobody
+ * on it is called out explicitly — that is the condition this screen exists to
+ * make visible.
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Building2, Plus, Power, Trash2, X, AlertCircle } from 'lucide-react';
+import {
+  Building2,
+  Plus,
+  Power,
+  Trash2,
+  X,
+  AlertCircle,
+  Users,
+  UserPlus,
+  UserMinus,
+  ChevronDown,
+} from 'lucide-react';
 
 import { departmentApi } from '../lib/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { CATEGORIES } from '../lib/constants.js';
-import { Skeleton } from '../components/Spinner.jsx';
+import { roleLabel } from '../lib/roles.js';
+import { Skeleton, Spinner } from '../components/Spinner.jsx';
+import UserName from '../components/UserName.jsx';
 
 /** Mirrors the API's slug rule so the error appears before the round trip. */
 const slugify = (value) =>
@@ -49,23 +80,204 @@ function DepartmentSkeleton() {
   );
 }
 
+/**
+ * The staffing panel for one desk, expanded on demand.
+ *
+ * Collapsed by default and fetched only when opened. Eight desks would otherwise
+ * mean eight staff requests on page load for information most visits do not need
+ * — the counts in the header already answer "is this desk covered?", and this
+ * panel answers "by whom".
+ *
+ * `allStaff` is passed down rather than fetched here so the picker's options come
+ * from one request shared by every desk on the page.
+ */
+function StaffPanel({ department, allStaff, onChanged }) {
+  const toast = useToast();
+
+  const [staff, setStaff] = useState(null);
+  const [selected, setSelected] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    departmentApi
+      .deskStaff(department.id, { signal: controller.signal })
+      .then((data) => setStaff(data.staff))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setStaff([]);
+      });
+
+    return () => controller.abort();
+  }, [department.id]);
+
+  /*
+   * Only people who are not already on a desk, plus anyone on *this* desk (who
+   * is listed separately anyway). Offering somebody already staffing another
+   * desk would silently move them, which is a different and more surprising
+   * action than the button says.
+   */
+  const available = (allStaff ?? []).filter(
+    (member) => !member.srcDepartmentId || member.srcDepartmentId === department.id
+  );
+  const assignable = available.filter((member) => member.srcDepartmentId !== department.id);
+
+  const add = async () => {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const result = await departmentApi.addStaff(department.id, selected);
+      setStaff((prev) => [...(prev ?? []), result.staff]);
+      setSelected('');
+      toast.success(result.message);
+      onChanged?.();
+    } catch (err) {
+      toast.error(err.displayMessage ?? err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (member) => {
+    setBusy(true);
+    try {
+      const result = await departmentApi.removeStaff(department.id, member.id);
+      setStaff((prev) => (prev ?? []).filter((m) => m.id !== member.id));
+      toast.success(result.message);
+
+      // Said out loud rather than handled silently: their existing assignments
+      // stay pointed at them, which the admin needs to know about.
+      if (result.openAssignmentsLeftInPlace > 0) {
+        toast.info(
+          `${result.openAssignmentsLeftInPlace} open report(s) are still assigned to ${member.fullName}. Reassign them from each report.`
+        );
+      }
+
+      onChanged?.();
+    } catch (err) {
+      toast.error(err.displayMessage ?? err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+      {staff === null ? (
+        <div className="space-y-2" role="status" aria-label="Loading staff">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+      ) : (
+        <>
+          {staff.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Nobody staffs this desk yet.
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {staff.map((member) => (
+                <li key={member.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2 text-sm">
+                    <UserName user={member} className="text-slate-800 dark:text-slate-100" />
+                    <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[0.7rem] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {roleLabel(member.role)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => remove(member)}
+                    disabled={busy}
+                    className="flex min-h-9 shrink-0 items-center gap-1 text-xs font-medium text-red-700 hover:underline disabled:opacity-50 dark:text-red-400"
+                  >
+                    <UserMinus size={13} />
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-[12rem] flex-1">
+              <label
+                htmlFor={`add-staff-${department.id}`}
+                className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                Add a representative or admin
+              </label>
+              <select
+                id={`add-staff-${department.id}`}
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+                disabled={busy || assignable.length === 0}
+                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              >
+                <option value="">
+                  {assignable.length === 0 ? 'Nobody available' : 'Choose an account…'}
+                </option>
+                {assignable.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.fullName} · {roleLabel(member.role)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={add}
+              disabled={busy || !selected}
+              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[#006633] px-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+            >
+              {busy ? <Spinner size="sm" /> : <UserPlus size={14} />}
+              Add
+            </button>
+          </div>
+
+          {assignable.length === 0 && (allStaff ?? []).length > 0 && (
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Everyone with a staff role already staffs a desk. Remove them from their current desk
+              first, or promote another account in User management.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function DepartmentManagement() {
   const toast = useToast();
 
   const [departments, setDepartments] = useState([]);
+  const [unrouted, setUnrouted] = useState(0);
+  const [allStaff, setAllStaff] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [expanded, setExpanded] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
 
   const load = useCallback(
     async (signal) => {
       try {
-        // listAll, not list: an admin needs to see the retired desks in
-        // order to bring one back.
-        const data = await departmentApi.listAll({ signal });
+        /*
+         * Both lists together. The staff list is what the per-desk pickers offer,
+         * and fetching it once here rather than inside each panel means eight
+         * expanded desks share one request.
+         */
+        const [data, staffData] = await Promise.all([
+          // listAll, not list: an admin needs to see the retired desks in
+          // order to bring one back.
+          departmentApi.listAll({ signal }),
+          departmentApi.staff({ signal }).catch(() => ({ staff: [] })),
+        ]);
+
         setDepartments(data.departments);
+        setUnrouted(data.unrouted ?? 0);
+        setAllStaff(staffData.staff ?? []);
       } catch (err) {
         if (err.name !== 'AbortError') toast.error(err.displayMessage);
       } finally {
@@ -106,8 +318,8 @@ export default function DepartmentManagement() {
     try {
       const { department } = await departmentApi.create(payload);
       setDepartments((prev) =>
-        [...prev, { ...department, ticketCount: 0 }].sort((a, b) =>
-          a.name.localeCompare(b.name)
+        [...prev, { ...department, ticketCount: 0, openTicketCount: 0, staffCount: 0 }].sort(
+          (a, b) => a.name.localeCompare(b.name)
         )
       );
       setForm(EMPTY_FORM);
@@ -287,6 +499,27 @@ export default function DepartmentManagement() {
         Current departments {!loading && `(${departments.length})`}
       </h2>
 
+      {/*
+        Reports that reached no desk at all.
+        
+        Shown here because this is where somebody would come looking for the
+        discrepancy between "five reports exist" and "the desks add up to four".
+        An unrouted report is on the board and in nobody's queue.
+      */}
+      {!loading && unrouted > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <AlertCircle size={15} className="mt-0.5 shrink-0" />
+          <span>
+            {unrouted} open report{unrouted === 1 ? '' : 's'} {unrouted === 1 ? 'has' : 'have'} no
+            department, so {unrouted === 1 ? 'it is' : 'they are'} in nobody&apos;s queue. Route{' '}
+            {unrouted === 1 ? 'it' : 'them'} from the report page.
+          </span>
+        </div>
+      )}
+
       {loading ? (
         <div className="space-y-3" role="status" aria-label="Loading departments">
           {Array.from({ length: 4 }, (_, i) => (
@@ -326,6 +559,17 @@ export default function DepartmentManagement() {
                         Hidden from students
                       </span>
                     )}
+
+                    {/*
+                      The condition this screen exists to surface: work waiting
+                      at a desk nobody staffs. Called out rather than left for
+                      an admin to deduce from two separate numbers.
+                    */}
+                    {dept.isActive && dept.staffCount === 0 && dept.openTicketCount > 0 && (
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-300">
+                        Unstaffed with open reports
+                      </span>
+                    )}
                   </div>
 
                   {dept.description && (
@@ -334,18 +578,56 @@ export default function DepartmentManagement() {
                     </p>
                   )}
 
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-500">
-                    {dept.ticketCount} report{dept.ticketCount === 1 ? '' : 's'} ·{' '}
+                  {/*
+                    Open first, because that is the number an admin acts on. The
+                    total was the only figure shown before, which made every desk
+                    read as idle — including the three that had a live backlog.
+                  */}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-500">
+                    <span
+                      className={
+                        dept.openTicketCount > 0
+                          ? 'font-semibold text-slate-700 dark:text-slate-300'
+                          : ''
+                      }
+                    >
+                      {dept.openTicketCount} open
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {dept.ticketCount} total report{dept.ticketCount === 1 ? '' : 's'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Users size={12} />
+                      {dept.staffCount} staff
+                    </span>
+                    <span aria-hidden="true">·</span>
                     <code className="font-mono">{dept.slug}</code>
                   </p>
                 </div>
 
-                <div className="flex shrink-0 gap-2">
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((current) => (current === dept.id ? null : dept.id))}
+                    aria-expanded={expanded === dept.id}
+                    className="flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <Users size={13} />
+                    Staff ({dept.staffCount})
+                    <ChevronDown
+                      size={13}
+                      className={`transition-transform ${expanded === dept.id ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => toggleActive(dept)}
                     disabled={busyId === dept.id}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     <Power size={13} />
                     {dept.isActive ? 'Hide' : 'Restore'}
@@ -356,13 +638,25 @@ export default function DepartmentManagement() {
                     onClick={() => remove(dept)}
                     disabled={busyId === dept.id}
                     aria-label={`Remove ${dept.name}`}
-                    className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/40"
+                    className="flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/40"
                   >
                     {dept.ticketCount > 0 ? <X size={13} /> : <Trash2 size={13} />}
                     Remove
                   </button>
                 </div>
               </div>
+
+              {/* Mounted only when expanded, so its request is made on demand
+                  rather than eight times on page load. */}
+              {expanded === dept.id && (
+                <StaffPanel
+                  department={dept}
+                  allStaff={allStaff}
+                  // Refreshes the header counts and the shared picker options,
+                  // both of which the change just invalidated.
+                  onChanged={() => load()}
+                />
+              )}
             </li>
           ))}
         </ul>

@@ -259,12 +259,22 @@ function ErrorLogPanel() {
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [source, setSource] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const state = useDevResource(
-    (options) => devApi.errors({ search: search || undefined, status: status || undefined, limit: 200 }, options),
-    [search, status],
+    (options) =>
+      devApi.errors(
+        {
+          search: search || undefined,
+          status: status || undefined,
+          source: source || undefined,
+          limit: 200,
+        },
+        options
+      ),
+    [search, status, source],
     { pollMs: 20_000 }
   );
 
@@ -300,21 +310,46 @@ function ErrorLogPanel() {
                 </>
               }
             >
-              <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+              <div className="grid gap-3 sm:grid-cols-[1fr_10rem_10rem]">
                 <SearchBox
                   value={search}
                   onChange={setSearch}
                   placeholder="Search message, error name or code…"
                 />
+                <Select
+                  label="Origin"
+                  value={source}
+                  onChange={(event) => setSource(event.target.value)}
+                >
+                  <option value="">Server and browser</option>
+                  <option value="server">Server only</option>
+                  <option value="client">Browser only</option>
+                </Select>
                 <Select label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
                   <option value="">Any</option>
                   <option value="500">500</option>
                   <option value="503">503</option>
                 </Select>
               </div>
+
+              {/* Counted over the whole buffer, so these totals do not move as
+                  the filters change — which is what makes them useful. */}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Pill tone={(data.bySource?.server ?? 0) > 0 ? 'bad' : 'good'}>
+                  server: {data.bySource?.server ?? 0}
+                </Pill>
+                <Pill tone={(data.bySource?.client ?? 0) > 0 ? 'warn' : 'good'}>
+                  browser: {data.bySource?.client ?? 0}
+                </Pill>
+              </div>
+
               <Note>
                 {data.buffered} of {data.capacity} slots used
                 {data.dropped > 0 ? `, ${data.dropped} older error(s) already aged out` : ''}. {data.note}
+              </Note>
+              <Note>
+                Browser entries come from the error boundary via POST /api/client-errors. They are
+                user-supplied, so read them as a report rather than as evidence.
               </Note>
             </Panel>
 
@@ -327,15 +362,29 @@ function ErrorLogPanel() {
                   <Empty
                     icon={CheckCircle2}
                     title="No errors recorded"
-                    detail="Nothing has produced a server error on this instance since it started. That is the expected state."
+                    detail="Nothing has produced a server error or a browser crash on this instance since it started. That is the expected state."
                   />
                 }
                 columns={[
                   { key: 'at', header: 'When', render: (row) => <Time value={row.at} /> },
                   {
+                    key: 'source',
+                    header: 'Origin',
+                    render: (row) => (
+                      <Pill tone={row.source === 'client' ? 'warn' : 'neutral'}>
+                        {row.source === 'client' ? 'browser' : 'server'}
+                      </Pill>
+                    ),
+                  },
+                  {
                     key: 'status',
                     header: 'Status',
-                    render: (row) => <Pill tone={statusTone(row.status)}>{row.status}</Pill>,
+                    render: (row) =>
+                      row.status ? (
+                        <Pill tone={statusTone(row.status)}>{row.status}</Pill>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      ),
                   },
                   { key: 'method', header: 'Method', mono: true },
                   { key: 'path', header: 'Path', mono: true },
@@ -358,6 +407,13 @@ function ErrorLogPanel() {
                         <pre className="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-slate-950 p-2 font-mono text-[0.65rem] leading-relaxed text-slate-200">
                           {row.stack ?? row.message}
                         </pre>
+                        {row.context && (
+                          <pre className="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-slate-900 p-2 font-mono text-[0.65rem] leading-relaxed text-slate-300">
+                            {Object.entries(row.context)
+                              .map(([key, value]) => `${key}: ${value}`)
+                              .join('\n')}
+                          </pre>
+                        )}
                       </details>
                     ),
                   },

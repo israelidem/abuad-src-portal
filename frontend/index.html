@@ -17,6 +17,30 @@
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
+    <!--
+      Warm the two origins every page load needs, during HTML parse.
+
+      Both the API and Supabase Auth are on different origins from the app, so
+      the first request to each pays DNS + TCP + TLS — and neither could start
+      until the entry bundle had downloaded and executed, because that is when
+      the first fetch is issued. On a mobile connection that handshake is
+      200-500ms of dead time sitting directly in front of the ticket list.
+
+      `preconnect` moves it into HTML parse, in parallel with the bundle
+      download. `crossorigin` is required: these are CORS requests, and without
+      it the browser opens a second connection for the real fetch and the hint
+      is wasted.
+
+      The `%VITE_*%` placeholders are substituted by Vite at build time, so these
+      follow the deployment rather than being hardcoded — the production build
+      points at Render and Supabase, a local build points at localhost, and
+      neither needs editing. Both values already ship inside the JavaScript
+      bundle, so nothing is exposed here that was not public already. If a
+      variable is unset the literal placeholder remains, which browsers ignore.
+    -->
+    <link rel="preconnect" href="%VITE_API_URL%" crossorigin />
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
+
     <!-- iOS ignores the manifest's display mode; these are its equivalent -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

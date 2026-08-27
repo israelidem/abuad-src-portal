@@ -25,6 +25,7 @@ import {
 } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { adminWriteLimiter } from '../middleware/rateLimiter.js';
+import { cacheFor } from '../middleware/httpCache.js';
 // The role hierarchy, declared once. See config/roles.js for why these are
 // not spelled out inline here any more.
 import {
@@ -143,6 +144,19 @@ router.patch(
  */
 router.get(
   '/maintenance',
+  /*
+   * Cacheable, and `public` because this response is byte-identical for every
+   * caller — it is the allow-listed public settings and takes no account of who
+   * is asking.
+   *
+   * Fetched by Layout on every page load to decide whether to show the
+   * maintenance banner, so it is one of the most-requested endpoints in the
+   * portal and one of the least volatile. Thirty seconds is deliberately shorter
+   * than the department list: turning maintenance mode on is an emergency
+   * action, and the server's own settings cache already has a 10-second TTL, so
+   * this adds at most 30s to how long a banner takes to appear.
+   */
+  cacheFor(30, { scope: 'public', staleSeconds: 120 }),
   asyncHandler(async (_req, res) => {
     // Narrowed by the registry rather than by a hand-written list. The old
     // version destructured four fields by name, so every new setting

@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Check } from 'lucide-react';
+import { Bell, Check, Trash2 } from 'lucide-react';
 
 import { notificationApi } from '../lib/api.js';
 
@@ -33,6 +33,17 @@ export default function NotificationBell() {
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+
+  /**
+   * The clear-all flow's two states.
+   *
+   * `confirmingClearUnread` is true once the read notifications have gone and
+   * unread ones remain, which turns the button into a second, named action —
+   * see `clear` below for why that is two steps rather than one.
+   */
+  const [confirmingClearUnread, setConfirmingClearUnread] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
 
@@ -161,7 +172,11 @@ export default function NotificationBell() {
     // Measured before the state flip so the panel's first paint is already
     // in the right place. Measuring in an effect after it renders would show
     // it at top: 0 for one frame, which reads as a jump.
-    if (!open) measure();
+    if (!open) {
+      measure();
+      // Fresh panel, fresh prompt. See the note on `clear` below.
+      setConfirmingClearUnread(false);
+    }
     setOpen((v) => !v);
   };
 
@@ -173,6 +188,46 @@ export default function NotificationBell() {
       await notificationApi.markAllRead();
     } catch {
       load();
+    }
+  };
+
+  /**
+   * Empties the list.
+   *
+   * "Mark all read" only changed how notifications looked, so a bell that had
+   * accumulated months of them stayed full for good. This removes them.
+   *
+   * Two steps, deliberately. The first click clears what the user has already
+   * read, which is safe and needs no confirmation. If unread ones remain, the
+   * button changes to name that and asks again — because an unread notification
+   * is something they have not looked at yet, and destroying it on a mis-tap in a
+   * small dropdown is exactly the kind of quiet loss that stops people trusting
+   * the feature. The API defaults to the safe half for the same reason.
+   *
+   * The prompt is reset when the panel *opens* rather than in an effect watching
+   * `open`: reopening should not resume a half-finished destructive flow the user
+   * walked away from, and doing it in the toggle handler keeps the state change
+   * in the event that caused it.
+   */
+  const clear = async (unreadToo) => {
+    setClearing(true);
+    try {
+      const result = await notificationApi.clearAll(unreadToo);
+
+      if (unreadToo || result.remaining === 0) {
+        setItems([]);
+        setUnread(0);
+        setConfirmingClearUnread(false);
+      } else {
+        // Read ones went; the unread ones are what is left. Reloading rather
+        // than filtering locally keeps the count authoritative.
+        setConfirmingClearUnread(true);
+        await load();
+      }
+    } catch {
+      await load();
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -261,18 +316,40 @@ export default function NotificationBell() {
           style={{ '--bell-top': `${panelTop}px` }}
           className="fixed inset-x-3 top-[var(--bell-top)] z-50 flex max-h-[min(28rem,70vh)] flex-col overflow-hidden overscroll-contain rounded-xl border border-slate-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 dark:border-slate-800 dark:bg-slate-900"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</h2>
-            {unread > 0 && (
-              <button
-                type="button"
-                onClick={markAll}
-                className="flex items-center gap-1 text-xs font-medium text-[#006633] hover:underline"
-              >
-                <Check size={13} />
-                Mark all read
-              </button>
-            )}
+
+            <div className="flex items-center gap-3">
+              {unread > 0 && (
+                <button
+                  type="button"
+                  onClick={markAll}
+                  className="flex min-h-9 items-center gap-1 text-xs font-medium text-[#006633] hover:underline dark:text-green-400"
+                >
+                  <Check size={13} />
+                  Mark all read
+                </button>
+              )}
+
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => clear(confirmingClearUnread)}
+                  disabled={clearing}
+                  className={`flex min-h-9 items-center gap-1 text-xs font-medium hover:underline disabled:opacity-50 ${
+                    confirmingClearUnread
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Trash2 size={13} />
+                  {/* The label states what the click will actually do, which is
+                      the whole mechanism: the second press is a different
+                      action, so it reads as a different button. */}
+                  {confirmingClearUnread ? `Also clear ${unread} unread?` : 'Clear'}
+                </button>
+              )}
+            </div>
           </div>
 
           {items.length === 0 ? (

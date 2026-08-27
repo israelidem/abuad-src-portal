@@ -65,19 +65,90 @@ export const assertEnvironmentAcknowledged = (supplied, action) => {
 /**
  * Field names whose values never appear in a DEV response.
  *
- * Deliberately the same shape of rule as REDACTED_KEY in lib/logger.js, and
- * deliberately over-broad for the same reason: losing a debuggable value is
- * recoverable, leaking a live credential is not.
+ * WHY THIS IS A LIST OF ANCHORED PATTERNS AND NOT ONE LOOSE REGEX
+ * ------------------------------------------------------------
+ * The first version of this borrowed REDACTED_KEY from lib/logger.js verbatim.
+ * That was a mistake, and it shipped broken in a way that was silent until
+ * somebody used the console: the logger's pattern is a deliberately loose
+ * substring match, which is right for a log line — where a field called `key`
+ * or `pass` is far more likely to be a credential than anything worth reading —
+ * and wrong for structured API payloads, where those words are ordinary.
  *
- * This is a second line of defence, not the first. The Database Record Viewer
- * works from a per-model column allow-list that never names a sensitive
- * column in the first place — see devInspect.js. This catches the case where
- * a *new* column is added to an allow-listed model and someone widens the
- * select without thinking, and the case where a raw pg_catalog query returns
- * a column nobody anticipated.
+ * Three collisions were found in production use, each turning a working tool
+ * into one that displayed `[redacted]` where data belonged:
+ *
+ *   `key`     the identifier field across this API's own payloads — a feature
+ *             flag's key, a settings key, a simulator workflow's key, a cleanup
+ *             category's key. The Workflow Simulator was the clearest symptom:
+ *             every workflow came back with the same redacted key, so the
+ *             dropdown submitted "[redacted]" as the workflow name and two
+ *             different inputs wrote to one slot in the same state object.
+ *   `passed`  matched by a bare `pass`. Every pass/fail verdict in the
+ *             simulator's step list read `[redacted]`.
+ *   `authSessions`, `cachedSessions`
+ *             matched by a bare `session`. Cache sizes and counts, not secrets.
+ *
+ * So each pattern below is written to match the credential and nothing else,
+ * anchored where the name is a whole word. The rule is still fail-closed for
+ * anything genuinely credential-shaped — `apiKey`, `anonKey`, `privateKey`,
+ * `serviceRoleKey`, `accessToken` and friends are all matched — but it no
+ * longer redacts identifiers and metrics.
+ *
+ * This remains a *second* line of defence. The first is that the Database
+ * Record Viewer works from a per-model column allow-list which never names a
+ * sensitive column (see devInspect.js), and the Environment Inspector works
+ * from an explicit manifest (see devEnvironment.js). This catches the case
+ * where a new column is added to an allow-listed model and someone widens the
+ * select without thinking, and the case where a raw pg_catalog query returns a
+ * column nobody anticipated.
+ *
+ * tests/devTools.test.mjs asserts both directions: that each credential shape
+ * is redacted, and that each of the legitimate field names above survives.
+ * Both halves matter — a rule that redacts too much is how the console broke.
  */
-const REDACTED_KEY =
-  /pass|token|secret|authorization|bearer|jwt|cookie|session|credential|service_role|serviceRole|anon_key|anonKey|apikey|api_key|privateKey|private_key|p256dh|^auth$|^keys?$|^endpoint$|connection_?string|dsn/i;
+const SENSITIVE_FIELD_PATTERNS = [
+  // Credentials. `pass(word|wd|phrase)` rather than a bare `pass`, which
+  // matched `passed`, `bypassed` and anything else containing the word.
+  /pass(word|wd|phrase)/i,
+  /token/i,
+  /secret/i,
+  /credential/i,
+
+  // Authorisation headers and their contents.
+  /^authorization$/i,
+  /bearer/i,
+  /^jwt$/i,
+  /cookie/i,
+
+  // Supabase and Cloudinary keys, in every casing the codebase uses.
+  /service_?role/i,
+  /anon_?key/i,
+  /api_?key/i,
+  /private_?key/i,
+
+  /*
+   * Web Push subscription material.
+   *
+   * `p256dh` and `auth` are the two encryption keys; `keys` is the object that
+   * holds them, matched as a whole word so the singular `key` is untouched.
+   * `endpoint` is anchored so `endpointFingerprint` — which exists precisely so
+   * two devices can be compared without exposing the URL — still comes through.
+   */
+  /p256dh/i,
+  /^auth$/i,
+  /^keys$/i,
+  /^endpoint$/i,
+
+  // Connection strings.
+  /connection_?string/i,
+  /^dsn$/i,
+];
+
+const isSensitiveField = (name) =>
+  SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(name));
+
+/** Exported for the tests, which assert both directions of the rule. */
+export const __redaction = { patterns: SENSITIVE_FIELD_PATTERNS, isSensitiveField };
 
 export const REDACTED = '[redacted]';
 
@@ -116,6 +187,30 @@ export const safeJson = (value, depth = 0, seen = new WeakSet()) => {
 
   if (typeof value !== 'object') return String(value);
 
+  /*
+   * Prisma Decimal, and anything else that knows how to be a number.
+   *
+   * Postgres `numeric` arrives as a Decimal.js instance, whose own enumerable
+   * fields are `{ s, e, d }` — sign, exponent and a digit array. Without this
+   * branch the walk below treated it as a plain object and serialised those
+   * internals, so a rounded millisecond figure reached the client as
+   * `{"s":1,"e":4,"d":[58461,9000000]}`. React then threw "Objects are not
+   * valid as a React child" and took the whole Database Diagnostics page down
+   * with it.
+   *
+   * Duck-typed rather than imported: importing Prisma's Decimal here to run an
+   * `instanceof` would tie a serialisation helper to the ORM, and the same
+   * treatment is correct for any value that offers `toNumber`.
+   *
+   * A Decimal too large for a double becomes a string, matching what the BigInt
+   * branch above does and for the same reason — silently rounding a number
+   * somebody is reading as data is worse than changing its type.
+   */
+  if (typeof value.toNumber === 'function') {
+    const asNumber = value.toNumber();
+    return Number.isFinite(asNumber) ? asNumber : String(value);
+  }
+
   if (depth > 8) return '[depth limit]';
   if (seen.has(value)) return '[circular]';
   seen.add(value);
@@ -127,7 +222,7 @@ export const safeJson = (value, depth = 0, seen = new WeakSet()) => {
 
   const out = {};
   for (const [key, item] of Object.entries(value)) {
-    out[key] = REDACTED_KEY.test(key) ? REDACTED : safeJson(item, depth + 1, seen);
+    out[key] = isSensitiveField(key) ? REDACTED : safeJson(item, depth + 1, seen);
   }
   return out;
 };

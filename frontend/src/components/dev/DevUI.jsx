@@ -609,6 +609,34 @@ export function Time({ value, absolute = false }) {
 // ------------------------------------------------------------
 
 /**
+ * Makes any value safe to place in JSX.
+ *
+ * The console renders arbitrary API shapes, and a cell without an explicit
+ * `render` gets whatever the endpoint sent. React throws "Objects are not valid
+ * as a React child" on an object or array, which unmounts the whole tree and
+ * hands the page to the error boundary — so one unexpected column type takes
+ * down an entire diagnostics screen.
+ *
+ * That is not hypothetical: a Postgres `numeric` column arrived as a Prisma
+ * Decimal (`{ s, e, d }`) and did exactly that to Database Diagnostics. The
+ * underlying cause is fixed at the source, but a diagnostics tool should
+ * degrade to showing something odd rather than showing nothing, so this is the
+ * backstop.
+ */
+const renderable = (value) => {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return value;
+};
+
+/**
  * A data table.
  *
  * RESPONSIVENESS: SCROLL, DO NOT REFLOW
@@ -668,7 +696,7 @@ export function DataTable({ columns, rows, rowKey, empty, dense = false, sticky 
                     sticky && column === columns[0] ? 'sticky left-0 bg-white dark:bg-slate-900' : ''
                   }`}
                 >
-                  {column.render ? column.render(row, index) : (row[column.key] ?? '—')}
+                  {column.render ? column.render(row, index) : renderable(row[column.key])}
                 </td>
               ))}
             </tr>

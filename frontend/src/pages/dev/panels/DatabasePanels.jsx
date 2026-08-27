@@ -246,8 +246,8 @@ function DbDiagnosticsPanel() {
                       ),
                     },
                     { key: 'calls', header: 'Calls', align: 'right' },
-                    { key: 'total_ms', header: 'Total ms', align: 'right' },
-                    { key: 'mean_ms', header: 'Mean ms', align: 'right' },
+                    { key: 'totalMs', header: 'Total ms', align: 'right' },
+                    { key: 'meanMs', header: 'Mean ms', align: 'right' },
                     { key: 'rows', header: 'Rows', align: 'right' },
                   ]}
                 />
@@ -322,14 +322,23 @@ function DbDiagnosticsPanel() {
                 empty={<Empty title="No sequences" />}
                 columns={[
                   { key: 'sequence', header: 'Sequence', mono: true },
-                  { key: 'last_value', header: 'Last value', align: 'right', mono: true },
                   {
-                    key: 'is_called',
-                    header: 'Called',
-                    render: (row) => <Pill tone={row.is_called ? 'good' : 'neutral'}>{String(row.is_called)}</Pill>,
+                    key: 'last_value',
+                    header: 'Last value',
+                    align: 'right',
+                    mono: true,
+                    render: (row) =>
+                      row.last_value === null ? (
+                        <span className="text-slate-400 dark:text-slate-500">unused</span>
+                      ) : (
+                        String(row.last_value)
+                      ),
                   },
+                  { key: 'start_value', header: 'Start', align: 'right', mono: true },
+                  { key: 'increment_by', header: 'Step', align: 'right', mono: true },
                 ]}
               />
+              {sequences?.data?.note && <Note>{sequences.data.note}</Note>}
               <JsonView value={data} />
             </Panel>
           </div>

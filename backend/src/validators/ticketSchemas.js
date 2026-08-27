@@ -94,7 +94,22 @@ export const createTicketSchema = z.object({
           .max(10 * 1024 * 1024, 'Attachments must be under 10MB.'),
       })
     )
-    .max(5, 'A maximum of 5 attachments is allowed.')
+    /*
+     * The absolute ceiling, not the portal's limit.
+     *
+     * The per-portal cap is `maxAttachmentsPerTicket` in app_settings, enforced
+     * in the POST handler with a message naming the configured number. This
+     * `.max()` exists only to bound the request before it is parsed, and it is
+     * set to the registry's own maximum (config/settingsRegistry.js caps the
+     * setting at 10).
+     *
+     * It used to be 5, which silently made the setting unusable above that: an
+     * admin could set 8, the form would offer 8, and the eighth file would be
+     * rejected here as "a maximum of 5 attachments is allowed" — a message
+     * contradicting the setting they had just changed. Two limits for one rule,
+     * one of which nobody could see.
+     */
+    .max(10, 'Too many attachments.')
     .optional(),
 })
   // One of the two must be present. The service prefers `departmentId`
@@ -154,6 +169,22 @@ export const assignTicketSchema = z.object({
 export const flagTicketSchema = z.object({
   isFlagged: z.boolean(),
   reason: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Flagging a comment for review.
+ *
+ * The reason is mandatory here, unlike on a ticket flag. A flagged comment goes
+ * into the moderation queue and somebody else decides whether it stays up; that
+ * decision is unreviewable if the flag arrived with no explanation. A ticket
+ * flag is a routing signal on the reporter's own content, which is a lower bar.
+ */
+export const flagCommentSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Say why this comment needs review — the moderator sees this.')
+    .max(500),
 });
 
 export const createCommentSchema = z.object({

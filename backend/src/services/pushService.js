@@ -29,6 +29,22 @@ if (pushEnabled) {
 }
 
 /**
+ * Push service host, for diagnostics.
+ *
+ * An endpoint is a capability URL and must not be logged or returned, but its
+ * *host* identifies which browser vendor is involved — and that is the first
+ * thing worth knowing when a notification is accepted and never appears, since
+ * the three vendors behave differently about delaying low-urgency messages.
+ */
+const endpointHost = (endpoint) => {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return 'unknown';
+  }
+};
+
+/**
  * Sends a notification to every device a user has registered.
  *
  * Failures are swallowed by design: this is called from inside request
@@ -38,28 +54,68 @@ if (pushEnabled) {
  * 404/410 mean the subscription is permanently gone (uninstalled PWA,
  * cleared site data). Those rows are deleted so the table doesn't grow
  * unbounded with endpoints that can never receive again.
+ *
+ * WHY `urgency: 'high'`
+ * ------------------------------------------------------------
+ * The default urgency is `normal`, and at that level FCM and APNs are entitled
+ * to hold a message until the device next wakes — which on a dozing Android
+ * phone can be minutes, or until the screen is unlocked. That produced the
+ * reported symptom exactly: the in-app bell updated immediately (it reads the
+ * database) while the system notification never seemed to arrive.
+ *
+ * Everything this portal pushes is a direct response to something the user is
+ * involved in — their report changed status, someone replied to them — so `high`
+ * is the honest classification rather than an attempt to game delivery. A TTL is
+ * set alongside it so a message that genuinely cannot be delivered expires
+ * instead of arriving a day later without context.
+ *
+ * @returns `{ sent, failed, results }`. `results` carries the push service's own
+ *   status code per device, which is what makes "accepted but never shown"
+ *   distinguishable from "rejected" in the DEV console's Push Tester.
  */
-export async function sendToUser(userId, payload) {
-  if (!pushEnabled || !userId) return { sent: 0, failed: 0 };
+export async function sendToUser(userId, payload, { urgency = 'high', ttlSeconds = 3600 } = {}) {
+  if (!pushEnabled || !userId) return { sent: 0, failed: 0, results: [] };
 
   const subscriptions = await prisma.pushSubscription.findMany({ where: { userId } });
-  if (!subscriptions.length) return { sent: 0, failed: 0 };
+  if (!subscriptions.length) return { sent: 0, failed: 0, results: [] };
 
   const body = JSON.stringify(payload);
   const expired = [];
+  const results = [];
   let sent = 0;
   let failed = 0;
 
   await Promise.all(
     subscriptions.map(async (sub) => {
+      const host = endpointHost(sub.endpoint);
+
       try {
-        await webpush.sendNotification(
+        const response = await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          body
+          body,
+          { TTL: ttlSeconds, urgency }
         );
+
         sent += 1;
+        results.push({
+          subscriptionId: sub.id,
+          host,
+          ok: true,
+          statusCode: response?.statusCode ?? null,
+          userAgent: sub.userAgent ?? null,
+        });
       } catch (error) {
         failed += 1;
+        results.push({
+          subscriptionId: sub.id,
+          host,
+          ok: false,
+          statusCode: error.statusCode ?? null,
+          reason: error.message ?? 'unknown',
+          expired: error.statusCode === 404 || error.statusCode === 410,
+          userAgent: sub.userAgent ?? null,
+        });
+
         if (error.statusCode === 404 || error.statusCode === 410) {
           expired.push(sub.id);
         } else {
@@ -69,6 +125,7 @@ export async function sendToUser(userId, payload) {
           logger.warn('push.delivery_failed', {
             subscriptionId: sub.id,
             userId,
+            host,
             statusCode: error.statusCode ?? null,
             reason: error.message,
           });
@@ -83,7 +140,7 @@ export async function sendToUser(userId, payload) {
       .catch(() => {});
   }
 
-  return { sent, failed };
+  return { sent, failed, results };
 }
 
 /**

@@ -255,3 +255,26 @@ export const adminWriteLimiter = build({
   limit: 100,
   message: 'Too many administrative changes at once. Please slow down.',
 });
+
+/**
+ * Client-side crash reports.
+ *
+ * The error boundary posts here when a render fails, so the DEV console's error
+ * log can show browser crashes alongside server ones.
+ *
+ * Tight, and IP-keyed rather than session-keyed, for two reasons specific to
+ * this endpoint. It has to accept unauthenticated reports — a crash on the login
+ * page is exactly the kind worth seeing — so there is often no session to key
+ * on. And a crash loop is a real possibility: a component that throws on every
+ * render would otherwise report continuously from a single browser.
+ *
+ * 20 per 10 minutes is enough for a genuine sequence of distinct failures and
+ * far too few to flood the ring buffer, which is itself capped at 200 entries.
+ */
+export const clientErrorLimiter = build({
+  name: 'client.error',
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  keyGenerator: ipOnlyKey,
+  message: 'Too many error reports from this device.',
+});

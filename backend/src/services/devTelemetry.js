@@ -272,6 +272,14 @@ export const recordRequest = (entry) => {
  * produced, not from user input — but the stack is capped and the message is
  * passed through the logger's sanitiser conventions (key-name redaction
  * happens at the logger; here the risk is length, not content).
+ *
+ * `source` distinguishes a server failure from a browser one. The error
+ * boundary reports client crashes through POST /api/client-errors, which lands
+ * here too — the DEV console's Global Error Log is more useful when a blank
+ * page and a 500 appear in the same list, and the field is what lets a
+ * developer tell them apart. A `client` entry is user-supplied and must be read
+ * as a claim rather than as evidence, which is why it is labelled rather than
+ * silently merged.
  */
 export const recordError = (entry) => {
   try {
@@ -286,22 +294,34 @@ export const recordError = (entry) => {
       stack = null,
       userId = null,
       role = null,
+      source = 'server',
+      context = null,
     } = entry;
 
     counters.errors += 1;
 
     errors.push({
       id: `${Date.now().toString(36)}-${errors.size}`,
+      source,
       requestId,
       method,
       path: cap(String(path ?? '').split('?')[0]),
       status,
-      name,
+      name: cap(String(name)),
       message: cap(message),
       code,
       // Truncated hard. A full stack is tens of kilobytes and the top frames
       // are the ones that identify the fault.
       stack: stack ? String(stack).split('\n').slice(0, 12).join('\n') : null,
+      // Free-form extras a client report carries: the route it happened on, the
+      // build it happened in, the component stack. Capped and flattened.
+      context: context
+        ? Object.fromEntries(
+            Object.entries(context)
+              .slice(0, 12)
+              .map(([key, value]) => [key, cap(String(value))])
+          )
+        : null,
       userId,
       role,
       at: new Date().toISOString(),
@@ -358,12 +378,13 @@ export const listRequests = ({
 };
 
 /** Recent errors, newest first. */
-export const listErrors = ({ status, pathContains, requestId, search, limit = 100 } = {}) => {
+export const listErrors = ({ status, pathContains, requestId, search, source, limit = 100 } = {}) => {
   const needle = search ? String(search).toLowerCase() : null;
 
   const wanted = errors.toArray().filter((entry) => {
     if (status && entry.status !== Number(status)) return false;
     if (requestId && entry.requestId !== requestId) return false;
+    if (source && (entry.source ?? 'server') !== source) return false;
     if (pathContains && !String(entry.path).toLowerCase().includes(String(pathContains).toLowerCase())) {
       return false;
     }
@@ -380,6 +401,13 @@ export const listErrors = ({ status, pathContains, requestId, search, limit = 10
     buffered: errors.size,
     dropped: errors.dropped,
     capacity: ERROR_CAPACITY,
+    // Counted over the whole buffer, not the filtered set, so the tabs can show
+    // how many of each exist without a second request.
+    bySource: errors.toArray().reduce((acc, entry) => {
+      const key = entry.source ?? 'server';
+      acc[key] = (acc[key] ?? 0) + 1;
+      return acc;
+    }, {}),
   };
 };
 

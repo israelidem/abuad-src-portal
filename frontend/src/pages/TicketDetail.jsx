@@ -18,6 +18,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Star,
+  Flag,
 } from 'lucide-react';
 
 import { ticketApi } from '../lib/api.js';
@@ -66,7 +67,7 @@ function RatingStars({ score }) {
 export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isStaff } = useAuth();
+  const { isAuthenticated, isStaff, isAdmin } = useAuth();
   const toast = useToast();
 
 
@@ -185,6 +186,41 @@ export default function TicketDetail() {
     }
   };
 
+
+  /**
+   * Sends a comment to the moderation queue. Admin only.
+   *
+   * Distinct from deleting it, which is the only thing an admin could previously
+   * do about a comment the automatic filter had not caught. Flagging hides the
+   * comment and asks somebody to decide, leaving the moderation trail an appeal
+   * would be judged on; deleting skips that entirely.
+   *
+   * Reloads rather than patching local state: the comment's `moderationStatus`
+   * and `isHidden` both change, and which badge it should now show is the
+   * server's decision — `canSeeHiddenComment` still returns it to staff and to
+   * its author.
+   */
+  const handleFlagComment = async (target) => {
+    const reason = window.prompt(
+      'Why does this comment need review? The moderator sees this.\n\nThe comment is hidden from students immediately and nothing is deleted.'
+    );
+
+    // Cancelled. Not an error, so nothing is said.
+    if (reason === null) return;
+
+    if (reason.trim().length < 5) {
+      toast.error('Give a reason of at least 5 characters, or cancel.');
+      return;
+    }
+
+    try {
+      await ticketApi.flagComment(id, target.id, reason.trim());
+      toast.success('Comment hidden and sent to the moderation queue.');
+      await load();
+    } catch (err) {
+      toast.error(err.displayMessage ?? err.message);
+    }
+  };
 
   if (loading) return <FullPageSpinner label="Loading issue…" />;
 
@@ -479,7 +515,27 @@ export default function TicketDetail() {
                   Keyed on the window as well as the id so a refetch that
                   returns a new remaining time restarts the countdown from
                   the server's value rather than continuing from a stale one. */}
-              <div className="mt-2 flex justify-end">
+              <div className="mt-2 flex items-center justify-end gap-3">
+                {/*
+                  Flagging, admin only, and only for a comment that is not
+                  already under review — the API refuses a second flag with a
+                  409, so offering it would be inviting a failure.
+
+                  Sits beside the delete control deliberately: they are the two
+                  things an admin can do about a problem comment, and the
+                  intermediate option was the one that did not exist.
+                */}
+                {isAdmin && c.moderationStatus !== 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => handleFlagComment(c)}
+                    className="flex min-h-9 items-center gap-1 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
+                  >
+                    <Flag size={12} />
+                    Flag for review
+                  </button>
+                )}
+
                 <CommentDeleteButton
                   key={`${c.id}:${c.deleteWindowMs ?? 'none'}`}
                   comment={c}

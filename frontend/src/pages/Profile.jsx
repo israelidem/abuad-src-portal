@@ -6,12 +6,13 @@
  */
 
 import { useState } from 'react';
-import { Check, Mail, Shield } from 'lucide-react';
+import { Check, Mail, Shield, Compass } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import RoleBadge from '../components/RoleBadge.jsx';
 import NotificationSettings from '../components/NotificationSettings.jsx';
+import { replayTour } from '../lib/tour.js';
 import { roleLabel } from '../lib/roles.js';
 
 
@@ -141,6 +142,33 @@ export default function Profile() {
           would make "Save changes" look responsible for it. */}
       <div className="mt-6">
         <NotificationSettings />
+      </div>
+
+      {/*
+        Replay the walkthrough.
+
+        Here rather than in the header because it is a once-in-a-while action, and
+        this is where a user already comes to change how the portal behaves for
+        them. Reloads rather than triggering the tour in place: the tour measures
+        the elements it points at as they are on mount, so restarting it from a
+        settings page would highlight navigation the user is not looking at.
+      */}
+      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="font-semibold text-slate-900 dark:text-white">Getting started</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          Replay the short tour that points out where things are.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            replayTour();
+            window.location.assign('/dashboard');
+          }}
+          className="mt-3 flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <Compass size={15} />
+          Show me around again
+        </button>
       </div>
     </div>
   );

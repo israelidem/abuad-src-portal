@@ -9,6 +9,26 @@
 
 generator client {
   provider = "prisma-client-js"
+
+  /// NOT enabled, and this note is here so nobody re-tries it on a hunch.
+  ///
+  /// `previewFeatures = ["relationJoins"]` plus `relationLoadStrategy: 'join'`
+  /// collapses Prisma's per-relation follow-up queries into one LATERAL JOIN, and
+  /// it looked like the obvious fix for a slow ticket list. It was measured
+  /// against this database and it is not:
+  ///
+  ///   ticket list, default strategy   781ms median
+  ///   ticket list, join strategy      739ms median   (within noise)
+  ///   ticket detail, default          1400ms median
+  ///   ticket detail, join             1462ms median  (slightly worse)
+  ///
+  /// The reason the gain is absent is that the real cost was never the *number*
+  /// of statements — it was that `DATABASE_URL` carried `connection_limit=1`, so
+  /// every `Promise.all` in the codebase was silently serialised onto one
+  /// connection. Raising that to 5 took the same query from 1854ms to 781ms.
+  ///
+  /// Enabling a preview feature for a change inside the measurement noise would
+  /// be taking on schema-level risk for nothing.
 }
 
 datasource db {

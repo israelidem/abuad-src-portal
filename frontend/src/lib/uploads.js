@@ -37,6 +37,16 @@
 import { api } from './api.js';
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+/**
+ * Fallback attachment count, used only until the portal settings load.
+ *
+ * The real limit is `maxAttachmentsPerTicket` in app_settings, which the API
+ * enforces and the report form now reads through `usePortalSettings`. This
+ * constant exists so `AttachmentPicker` has a sane default when rendered without
+ * one, and it matches the registry's own default — but it is not the authority,
+ * and treating it as one is what made the setting appear to do nothing.
+ */
 export const MAX_FILES = 5;
 export const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 

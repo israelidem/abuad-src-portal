@@ -221,12 +221,27 @@ export const databaseDiagnostics = async () => {
         ORDER BY 2 DESC
       `;
 
+      /*
+       * `clock_timestamp()`, not `now()`.
+       *
+       * `now()` is the *transaction* start time, so measuring against it made
+       * this figure negative: the query being measured is the one asking, and
+       * it started after the transaction did. The panel showed "-0.4 s", which
+       * reads as a bug in the tool rather than in the data.
+       *
+       * GREATEST is belt-and-braces for the same reason — a clock that jumps
+       * backwards should produce 0, not a negative duration.
+       */
       const [longest] = await prisma.$queryRaw`
-        SELECT COALESCE(MAX(EXTRACT(EPOCH FROM (now() - query_start))), 0)::float AS seconds
+        SELECT COALESCE(
+                 GREATEST(MAX(EXTRACT(EPOCH FROM (clock_timestamp() - query_start))), 0),
+                 0
+               )::float8 AS seconds
         FROM pg_stat_activity
         WHERE datname = current_database()
           AND state = 'active'
           AND query_start IS NOT NULL
+          AND pid <> pg_backend_pid()
       `;
 
       return {
@@ -264,18 +279,38 @@ export const databaseDiagnostics = async () => {
         };
       }
 
+      /*
+       * `::float8`, not `ROUND(...::numeric, n)`.
+       *
+       * Postgres `numeric` arrives through Prisma as a Decimal object, and
+       * `safeJson` walked into it and serialised its internals — so the client
+       * received `{ "s": 1, "e": 4, "d": [58461, 9000000] }` where a number
+       * belonged. React then threw "Objects are not valid as a React child"
+       * and the whole Database Diagnostics page fell to the error boundary.
+       *
+       * Rounding moved to JavaScript for the same reason: float8 maps to a
+       * plain number, which cannot surprise anything downstream. safeJson also
+       * handles Decimal now, but the right fix is not to produce one.
+       */
       const rows = await prisma.$queryRaw`
         SELECT query,
                calls,
-               ROUND(total_exec_time::numeric, 1) AS total_ms,
-               ROUND(mean_exec_time::numeric, 2)  AS mean_ms,
+               total_exec_time::float8 AS total_ms,
+               mean_exec_time::float8  AS mean_ms,
                rows
         FROM pg_stat_statements
         ORDER BY total_exec_time DESC
         LIMIT 20
       `;
 
-      return { available: true, statements: rows };
+      return {
+        available: true,
+        statements: rows.map((row) => ({
+          ...row,
+          totalMs: Math.round(row.total_ms * 10) / 10,
+          meanMs: Math.round(row.mean_ms * 100) / 100,
+        })),
+      };
     }),
 
     probe('sequences', async () => {
@@ -287,9 +322,20 @@ export const databaseDiagnostics = async () => {
        * produces a unique-constraint violation on the next submission. That
        * failure looks like "students can't file reports" and its cause is
        * invisible without this.
+       *
+       * Reads pg_sequences rather than the sequence relations themselves. Note
+       * that it has no `is_called` column: that lives on the sequence object,
+       * and selecting it here failed the whole probe with `column s.is_called
+       * does not exist`. `last_value` is null until the sequence has been used
+       * at least once, which is the same information in a form pg_sequences
+       * actually exposes.
        */
       const rows = await prisma.$queryRaw`
-        SELECT c.relname AS sequence, s.last_value, s.is_called
+        SELECT c.relname       AS sequence,
+               s.last_value    AS last_value,
+               s.start_value   AS start_value,
+               s.increment_by  AS increment_by,
+               s.max_value     AS max_value
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_sequences s
@@ -298,7 +344,10 @@ export const databaseDiagnostics = async () => {
         ORDER BY c.relname
       `;
 
-      return { sequences: rows };
+      return {
+        sequences: rows,
+        note: 'A null last_value means the sequence has not been used yet, which is normal on a fresh database.',
+      };
     }),
 
     probe('enums', async () => {

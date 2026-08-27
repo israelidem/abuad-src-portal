@@ -214,6 +214,7 @@ router.get(
         pathContains: req.query.path,
         requestId: req.query.requestId,
         search: req.query.search,
+        source: req.query.source,
         limit: req.query.limit,
       }),
       note: 'The real error message and stack, which production responses deliberately replace with a generic message. Per-process, last 200, cleared on restart.',

@@ -10,15 +10,19 @@
  *
  * DESIGN
  *
- * One mark, not five. A verification badge answers a single question — "is
- * this actually the SRC?" — and the recognisable thing about the pattern on
- * every platform that uses it is that the mark is always the same shape.
- * Giving each role its own glyph would turn a badge into a legend nobody
- * reads, so REP, ADMIN and SUPER_ADMIN share one tick in the portal's
- * forest green and differ only in the label a hover or a screen reader
- * gets.
+ * One glyph, four tones. A verification badge answers a single question — "is
+ * this actually the SRC?" — and the recognisable thing about the pattern on every
+ * platform that uses it is that the mark is always the same *shape*. So REP,
+ * ADMIN and SUPER_ADMIN all get the same tick and differ only in colour, which
+ * ranks the office without turning the badge into a legend of five glyphs nobody
+ * reads.
  *
- * DEV is the exception and gets its own mark. It is not a rank above
+ * The colours are ordered by seniority and chosen to survive both themes:
+ * forest green for a representative (the council's own colour), blue for an
+ * admin, gold for a super admin. Gold reads as the most senior mark in almost
+ * every context it appears in, which is the point.
+ *
+ * DEV is the exception and keeps its own mark. It is not a rank above
  * SUPER_ADMIN in the council's hierarchy; it is a different kind of account
  * entirely — the person who maintains the software — and reusing the SRC
  * tick for it would say something untrue.
@@ -41,9 +45,9 @@ import { roleLabel } from '../lib/roles.js';
  * themselves a badge by editing local state. The worst a tampered client can
  * do is show its own user a badge that nobody else sees.
  *
- * DEV gets a distinct mark rather than the shared green tick: it is not an
- * SRC office, and a reader should be able to tell the maintainer from an
- * elected representative at a glance.
+ * Each tone is a light/dark pair. A single colour cannot serve both themes:
+ * the 600-weight blues and ambers that read correctly on white disappear
+ * against slate-900, which is why every entry names both.
  */
 const BADGES = {
   REP: {
@@ -54,12 +58,14 @@ const BADGES = {
   ADMIN: {
     Icon: BadgeCheck,
     label: 'SRC Admin',
-    className: 'text-[#006633] dark:text-green-400',
+    className: 'text-blue-600 dark:text-blue-400',
   },
   SUPER_ADMIN: {
     Icon: BadgeCheck,
     label: 'SRC Super Admin',
-    className: 'text-[#006633] dark:text-green-400',
+    // Gold: the most senior council office, and the tone that reads as such
+    // without needing a caption.
+    className: 'text-amber-500 dark:text-amber-400',
   },
   DEV: {
     Icon: Code2,

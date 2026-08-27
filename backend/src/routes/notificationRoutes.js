@@ -114,6 +114,58 @@ router.patch(
   })
 );
 
+/**
+ * DELETE /api/notifications — clear the caller's notifications.
+ *
+ * The bell could mark everything read but never empty itself, so a user who had
+ * accumulated months of notifications had no way to get back to a clean list;
+ * "mark all read" only changed their styling.
+ *
+ * Two deliberate decisions:
+ *
+ *   - **Delete, not soft-delete.** A notification is a copy of something that
+ *     already exists elsewhere — the ticket, the comment, the announcement it
+ *     points at are all still there. There is nothing to preserve for an audit
+ *     and no appeal to support, which makes a `deleted_at` column pure cost.
+ *
+ *   - **`?unreadToo=true` is required to remove unread ones.** The default
+ *     clears only what the user has already seen. An unread notification is
+ *     something they have not looked at yet, and a single mis-tap on "clear"
+ *     silently destroying it is the kind of small data loss that erodes trust in
+ *     the feature. The UI asks, and the API defaults to the safe half.
+ *
+ * `userId` is in the WHERE rather than checked separately, matching every other
+ * handler in this file: another user's rows simply do not match.
+ */
+router.delete(
+  '/',
+  requireAuth,
+  notificationLimiter,
+  asyncHandler(async (req, res) => {
+    const includeUnread = req.query.unreadToo === 'true';
+
+    const { count } = await prisma.notification.deleteMany({
+      where: {
+        userId: req.user.id,
+        ...(includeUnread ? {} : { isRead: true }),
+      },
+    });
+
+    const remaining = await prisma.notification.count({ where: { userId: req.user.id } });
+
+    res.json({
+      cleared: count,
+      remaining,
+      // Named so the client can report what actually happened rather than
+      // assuming, and so "clear" followed by "3 left" is explicable.
+      clearedUnread: includeUnread,
+      message: includeUnread
+        ? `Cleared ${count} notification${count === 1 ? '' : 's'}.`
+        : `Cleared ${count} read notification${count === 1 ? '' : 's'}.`,
+    });
+  })
+);
+
 // ------------------------------------------------------------
 // Web Push subscriptions
 // ------------------------------------------------------------

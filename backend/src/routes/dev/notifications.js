@@ -253,10 +253,39 @@ router.post(
       target: { id: target.id, name: target.fullName, role: target.role },
       sent: result.sent,
       failed: result.failed,
+      /*
+       * Per-device outcome, including the push service's own status code.
+       *
+       * This is the difference between a usable tester and a useless one. The
+       * reported symptom — "it shows in the app but never on my device" — is
+       * indistinguishable from success if all you have is a count, because a
+       * push service returning 201 means *it accepted the message*, not that
+       * anything was displayed. Naming the host and the status lets you tell
+       * "FCM took it and the phone is dozing" from "Mozilla rejected it".
+       */
+      results: result.results,
       subscriptionsBefore: subscriptions,
       subscriptionsAfter: remaining,
       pruned: subscriptions - remaining,
       inAppNotificationId: notificationId,
+      delivery: {
+        urgency: 'high',
+        ttlSeconds: 3600,
+        note: 'Sent with high urgency so the push service does not hold it until the device next wakes, which is the usual reason an accepted push never appears.',
+      },
+      /*
+       * The checklist, served from the API so it stays with the code that knows
+       * what was actually attempted. Every item here is something the server
+       * cannot verify and the person holding the device can.
+       */
+      ifNothingArrives: [
+        'A 201 or 202 above means the push service accepted the message. Anything after that is between the service, the operating system and the browser — the server cannot see it.',
+        'Check the operating system: Windows Focus Assist, Android Do Not Disturb and iOS Focus all suppress notifications silently.',
+        'Check that notifications are allowed for this site in the browser\u2019s own settings, not only in the portal. Revoking permission there leaves the subscription valid on the server.',
+        'Check which device the subscription belongs to. The user agent column shows what registered it — a subscription made on a phone will not produce a notification on a laptop.',
+        'On iOS, Web Push only works when the site has been added to the Home Screen and opened from there. Safari tabs receive nothing.',
+        'A battery saver on Android can defer delivery even at high urgency.',
+      ],
       note:
         subscriptions - remaining > 0
           ? 'Some subscriptions were removed: the browser reported them as permanently gone (404/410), which happens after the PWA is uninstalled or site data is cleared.'

@@ -374,7 +374,9 @@ function PushTesterPanel() {
                 tone={result.pruned > 0 ? 'warn' : 'good'}
                 hint="browser reported permanently gone"
               />
+              <Stat label="Urgency" value={result.delivery?.urgency ?? '—'} />
             </StatGrid>
+
             <FieldList>
               <Field label="Target" mono={false}>
                 {result.target.name} ({result.target.role})
@@ -383,6 +385,61 @@ function PushTesterPanel() {
                 {result.inAppNotificationId ? <Id value={result.inAppNotificationId} /> : 'not created'}
               </Field>
             </FieldList>
+
+            {/* Per-device outcome. A count alone cannot distinguish "the push
+                service took it and the phone is asleep" from "the service
+                rejected it", which is exactly the ambiguity that makes push
+                bugs hard to chase. */}
+            <div className="mt-3">
+              <DataTable
+                dense
+                rows={result.results ?? []}
+                rowKey={(row) => row.subscriptionId}
+                empty={<Empty title="No devices were attempted" />}
+                columns={[
+                  {
+                    key: 'ok',
+                    header: '',
+                    width: '6rem',
+                    render: (row) => (
+                      <Pill tone={row.ok ? 'good' : 'bad'}>{row.ok ? 'accepted' : 'failed'}</Pill>
+                    ),
+                  },
+                  { key: 'statusCode', header: 'Status', align: 'right', mono: true },
+                  { key: 'host', header: 'Push service', mono: true },
+                  {
+                    key: 'userAgent',
+                    header: 'Registered by',
+                    render: (row) => (
+                      <span className="block max-w-md truncate" title={row.userAgent ?? ''}>
+                        {row.userAgent ?? 'unknown'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'reason',
+                    header: 'Detail',
+                    render: (row) => row.reason ?? (row.ok ? 'queued by the push service' : '—'),
+                  },
+                ]}
+              />
+            </div>
+
+            {result.delivery?.note && <Note>{result.delivery.note}</Note>}
+
+            {result.ifNothingArrives && (
+              <details className="mt-3 rounded-lg border border-slate-200 dark:border-slate-800">
+                <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Accepted but nothing appeared on the device — what to check
+                </summary>
+                <ul className="list-disc space-y-1.5 px-3 pb-3 pl-8 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {result.ifNothingArrives.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
             <Note>{result.note}</Note>
             <JsonView value={result} />
           </Panel>

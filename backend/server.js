@@ -24,6 +24,7 @@ import adminRoutes from './src/routes/adminRoutes.js';
 import announcementRoutes from './src/routes/announcementRoutes.js';
 import uploadRoutes from './src/routes/uploadRoutes.js';
 import feedbackRoutes from './src/routes/feedbackRoutes.js';
+import clientErrorRoutes from './src/routes/clientErrorRoutes.js';
 import devRoutes from './src/routes/dev/index.js';
 import { maintenanceGuard } from './src/middleware/maintenance.js';
 import { warmPatternCache } from './src/lib/textModeration.js';
@@ -93,6 +94,16 @@ app.use('/api/announcements', announcementRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
+
+/*
+ * Browser crash reports.
+ *
+ * Deliberately not under /api/dev: the crashes worth seeing are the ones
+ * happening to students, and a student cannot reach that prefix. Writing a
+ * report is open to any visitor (rate-limited by IP, everything length-capped);
+ * reading them stays DEV-only through the Global Error Log.
+ */
+app.use('/api/client-errors', clientErrorRoutes);
 
 /*
  * Developer Tools.

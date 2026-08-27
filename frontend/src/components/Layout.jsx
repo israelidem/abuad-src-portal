@@ -29,28 +29,36 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { adminApi } from '../lib/api.js';
+import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 import ContactDeveloper from './ContactDeveloper.jsx';
 import UserName from './UserName.jsx';
 import RatingPrompt from './RatingPrompt.jsx';
+import OnboardingTour from './OnboardingTour.jsx';
 
 const FOREST_GREEN = '#006633';
 
+/*
+ * `tour` names the element for the onboarding walkthrough.
+ *
+ * A name rather than a CSS selector, so a class change cannot silently break a
+ * step, and so a step whose element is absent for this viewer is simply dropped —
+ * see components/OnboardingTour.jsx.
+ */
 const NAV = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, access: 'auth' },
-  { to: '/tickets', label: 'Issues', icon: ListChecks, access: 'public' },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, access: 'auth', tour: 'nav-dashboard' },
+  { to: '/tickets', label: 'Issues', icon: ListChecks, access: 'public', tour: 'nav-issues' },
   { to: '/announcements', label: 'News', icon: Megaphone, access: 'public' },
-  { to: '/tickets/new', label: 'Report', icon: PlusCircle, access: 'auth' },
+  { to: '/tickets/new', label: 'Report', icon: PlusCircle, access: 'auth', tour: 'nav-report' },
   /**
    * §9. Sits beside "Report" deliberately: the two are adjacent in the
    * user's mind ("something is wrong") and putting them side by side is
    * what makes the labels do the disambiguating — "Report" raises an SRC
    * issue, "Feedback" reports a fault in the website itself.
    */
-  { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning, access: 'auth' },
+  { to: '/feedback', label: 'Feedback', icon: MessageSquareWarning, access: 'auth', tour: 'nav-feedback' },
 ];
 
 /**
@@ -128,6 +136,10 @@ function AdminMenu({ items }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
+        // Named for the onboarding tour. Present only when there are admin
+        // items, so a student's tour drops that step rather than pointing at
+        // nothing — see components/OnboardingTour.jsx.
+        data-tour="nav-admin"
         className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
       >
         <Shield size={16} />
@@ -165,12 +177,18 @@ function AdminMenu({ items }) {
   );
 }
 
-export default function Layout() {
+/**
+ * @param children The page area. Supplied by App.jsx as an `<Outlet />` wrapped
+ *   in its own `<Suspense>`, so a lazy page suspends *inside* the shell rather
+ *   than replacing it — the header and navigation paint immediately and only the
+ *   content area shows a spinner. Falls back to a bare `<Outlet />` so the
+ *   component still works if rendered as a plain layout route.
+ */
+export default function Layout({ children }) {
   const { isAuthenticated, isStaff, isAdmin, isSuperAdmin, canUseDevTools, profile, signOut } =
     useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [maintenance, setMaintenance] = useState(null);
 
   // Lives in the shell rather than the footer so the dialog renders as a
   // sibling of <footer>, not inside it — a fixed-position child of a
@@ -179,18 +197,13 @@ export default function Layout() {
 
   // Public endpoint, so the banner also shows on the sign-in page — which
   // is exactly where someone who can't submit will end up looking.
-  useEffect(() => {
-    const controller = new AbortController();
-
-    adminApi
-      .maintenance({ signal: controller.signal })
-      .then((data) => setMaintenance(data.maintenanceMode ? data : null))
-      .catch(() => {
-        // A failed check must not block the app; assume normal operation.
-      });
-
-    return () => controller.abort();
-  }, []);
+  //
+  // Shared through usePortalSettings rather than fetched here: the report form
+  // and the signup page need the same payload, and this used to be one of three
+  // independent requests for it on a single-instance API. The hook resolves them
+  // all from one call — see hooks/usePortalSettings.js.
+  const { settings: portalSettings } = usePortalSettings();
+  const maintenance = portalSettings.maintenanceMode ? portalSettings : null;
 
   const visible = NAV.filter((item) => {
     if (item.access === 'public') return true;
@@ -243,8 +256,14 @@ export default function Layout() {
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-            {visible.map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} className={linkClass} end={to === '/tickets'}>
+            {visible.map(({ to, label, icon: Icon, tour }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={linkClass}
+                end={to === '/tickets'}
+                data-tour={tour}
+              >
                 <Icon size={16} />
                 {label}
               </NavLink>
@@ -259,7 +278,9 @@ export default function Layout() {
               <>
                 {/* Signed-in only — the endpoint is per-user and 401s
                     without a session. */}
-                <NotificationBell />
+                <span data-tour="notification-bell">
+                  <NotificationBell />
+                </span>
                 <Link
                   to="/profile"
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/75 hover:bg-white/10 hover:text-white"
@@ -333,7 +354,25 @@ export default function Layout() {
         {menuOpen && (
           <nav
             id="mobile-nav"
-            className="border-t border-white/10 px-safe pb-4 md:hidden"
+            /*
+             * Scrollable, and capped to the space actually below the header.
+             *
+             * A developer sees eleven nav items — six portal links plus five
+             * admin ones including the console — and on a phone that pushed
+             * "Sign out" and the theme toggle off the bottom of the screen with
+             * no way to reach them: the panel had no height limit, so the page
+             * itself did not scroll to accommodate it.
+             *
+             * `100dvh` rather than `100vh` because mobile Safari's `vh` includes
+             * the area behind the collapsing address bar, which is exactly the
+             * strip the last item would hide under. The 4rem allowance is the
+             * header this sits beneath, and `pb-safe` keeps the final item clear
+             * of the home indicator.
+             *
+             * `overscroll-contain` stops a scroll gesture that reaches the end of
+             * the menu from continuing into the page behind it.
+             */
+            className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-white/10 px-safe pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden"
             aria-label="Mobile"
           >
 
@@ -421,7 +460,7 @@ export default function Layout() {
       )}
 
       <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-safe py-6">
-        <Outlet />
+        {children ?? <Outlet />}
       </main>
 
       <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -462,6 +501,16 @@ export default function Layout() {
         else. Only for signed-in users: the endpoint requires a session.
       */}
       {isAuthenticated && <RatingPrompt />}
+
+      {/*
+        The first-run walkthrough.
+
+        In the shell rather than on a page because it points at the header's own
+        navigation, which is what a new account most needs explaining. It renders
+        nothing at all for an account that has already seen it, so the cost to
+        everybody else is one localStorage read.
+      */}
+      {isAuthenticated && <OnboardingTour />}
     </div>
   );
 }

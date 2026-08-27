@@ -16,10 +16,12 @@ import {
   createTicketLimiter,
   interactionLimiter,
   commentLimiter,
+  adminWriteLimiter,
 } from '../middleware/rateLimiter.js';
 
 import { validateBody, validateQuery, validateParams } from '../middleware/validate.js';
 import { notify } from '../services/pushService.js';
+import { recordAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
 import {
   evaluateComment,
@@ -33,6 +35,7 @@ import {
   updateTicketStatusSchema,
   assignTicketSchema,
   flagTicketSchema,
+  flagCommentSchema,
   createCommentSchema,
   updateCommentSchema,
   listTicketsQuerySchema,
@@ -50,6 +53,7 @@ import {
   commentClosureReason,
   isStaffUser,
   ticketInclude,
+  ticketListInclude,
   authorSelect,
   serialiseTicket,
   serialiseComment,
@@ -90,30 +94,37 @@ router.get(
     const where = buildWhere(req.query, viewer);
     const skip = (page - 1) * limit;
 
+    /*
+     * Two concurrent queries, and the viewer's own votes nested inside the
+     * second rather than fetched afterwards.
+     *
+     * The vote lookup used to be a third query issued once the page came back,
+     * which could not start until the ticket ids were known — a strictly serial
+     * round trip on every authenticated list request, for one boolean per card.
+     * Nesting it as a filtered relation lets Prisma batch it with the author and
+     * department loads. See ticketListInclude for why the list uses a narrower
+     * shape than the detail view.
+     */
+    const include = ticketListInclude(viewer?.id ?? null);
+
     const [total, tickets] = await Promise.all([
       prisma.ticket.count({ where }),
       prisma.ticket.findMany({
         where,
-        include: ticketInclude,
+        include,
         orderBy: buildOrderBy(sort),
         skip,
         take: limit,
       }),
     ]);
 
-    // One query for the viewer's votes across this page, rather than N+1
-    let votedIds = new Set();
-    if (viewer && tickets.length) {
-      const votes = await prisma.ticketVote.findMany({
-        where: { userId: viewer.id, ticketId: { in: tickets.map((t) => t.id) } },
-        select: { ticketId: true },
-      });
-      votedIds = new Set(votes.map((v) => v.ticketId));
-    }
-
     res.json({
       tickets: tickets.map((t) =>
-        serialiseTicket(t, viewer, { hasVoted: viewer ? votedIds.has(t.id) : null })
+        serialiseTicket(t, viewer, {
+          // `votes` is present only when there is a viewer to have voted, and is
+          // capped at one row by the include — so its length is the answer.
+          hasVoted: viewer ? (t.votes?.length ?? 0) > 0 : null,
+        })
       ),
       pagination: {
         page,
@@ -1010,6 +1021,105 @@ router.delete(
     });
 
     res.json({ message: 'Comment deleted.', commentId: comment.id });
+  })
+);
+
+/**
+ * POST /api/tickets/:id/comments/:commentId/flag — send a comment for review.
+ *
+ * WHY THIS WAS MISSING, AND WHAT IT ADDS
+ * ------------------------------------------------------------
+ * The moderation queue only ever contained comments the automatic filter caught.
+ * A comment that passed the filter but is genuinely a problem — a personal
+ * attack the word list does not cover, an accusation, something libellous — had
+ * no route into the queue at all, so an admin's only options were to leave it or
+ * to delete it outright. Deleting skips the trail that an appeal would be judged
+ * on, which is precisely what the soft-delete design above exists to preserve.
+ *
+ * This puts a human-flagged comment into the same PENDING state the filter
+ * produces, so it appears in the existing queue and goes through the existing
+ * `POST /api/admin/moderation/comments/:id/decision` flow. No parallel workflow,
+ * no second queue.
+ *
+ * DESIGN NOTES
+ *   - `requireAdmin`, matching the rest of the moderation surface. A rep can
+ *     work a ticket; deciding what speech stays up is an admin judgement.
+ *   - `isHidden` is set at the same time, so a comment reported as abusive stops
+ *     being visible to students the moment it is flagged rather than when
+ *     somebody gets round to the queue. `canSeeHiddenComment` still shows it to
+ *     staff and to its author, which is deliberate — see that function.
+ *   - A reason is required. The queue shows it to whoever decides, and "flagged
+ *     by an admin" with no explanation makes the decision unreviewable.
+ *   - Refuses a comment that is already PENDING, so two admins cannot each add a
+ *     flag row for the same comment and make the history read as two incidents.
+ */
+router.post(
+  '/:id/comments/:commentId/flag',
+  requireAuth,
+  requireAdmin,
+  adminWriteLimiter,
+  validateBody(flagCommentSchema),
+  asyncHandler(async (req, res) => {
+    const comment = await prisma.ticketComment.findUnique({
+      where: { id: req.params.commentId },
+      select: {
+        id: true,
+        ticketId: true,
+        authorId: true,
+        deletedAt: true,
+        isHidden: true,
+        moderationStatus: true,
+      },
+    });
+
+    if (!comment || comment.ticketId !== req.params.id || comment.deletedAt) {
+      throw new ApiError(404, 'Comment not found.');
+    }
+
+    if (comment.moderationStatus === 'PENDING') {
+      throw new ApiError(409, 'That comment is already in the moderation queue.');
+    }
+
+    const updated = await prisma.ticketComment.update({
+      where: { id: comment.id },
+      data: {
+        moderationStatus: 'PENDING',
+        moderationReason: req.body.reason,
+        // A human flag is not a filter category, so the machine-derived fields
+        // are cleared rather than left describing a different judgement.
+        moderationCategories: [],
+        moderationSeverity: null,
+        flaggedAt: new Date(),
+        isHidden: true,
+        moderatedById: req.user.id,
+        moderatedAt: new Date(),
+      },
+      select: { id: true, moderationStatus: true, isHidden: true, flaggedAt: true },
+    });
+
+    await recordModerationAction({
+      commentId: comment.id,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      // Reuses the filter's verb deliberately: from the queue's point of view
+      // this comment arrived the same way, and adding a second verb would mean
+      // every reader of the trail has to know about both.
+      action: MODERATION_ACTION.AUTO_FLAGGED,
+      reason: `Flagged for review by ${req.user.role}: ${req.body.reason}`,
+      fromStatus: comment.moderationStatus ?? null,
+      toStatus: 'PENDING',
+    });
+
+    await recordAudit(req, 'comment.flagged', 'TicketComment', comment.id, {
+      ticketId: comment.ticketId,
+      reason: req.body.reason,
+      previousStatus: comment.moderationStatus ?? null,
+    });
+
+    res.json({
+      comment: updated,
+      message: 'Comment hidden and sent to the moderation queue.',
+    });
   })
 );
 

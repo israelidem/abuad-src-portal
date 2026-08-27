@@ -5,12 +5,40 @@
  * with useState. Real routes mean the back button, deep links, bookmarks
  * and refresh all behave as users expect.
  *
- * Pages are lazy-loaded so the initial bundle stays small — the admin
- * dashboard pulls in Recharts, which no student ever needs to download.
+ * CODE SPLITTING: WHAT IS LAZY AND WHAT IS NOT
+ * ------------------------------------------------------------
+ * The rule is now explicit, because the previous one — "lazy-load everything" —
+ * was costing more than it saved on the pages that matter most.
+ *
+ * **Eager**: the four pages an ordinary student actually visits (`Home`,
+ * `TicketList`, `TicketDetail`, `Dashboard`). A lazy route cannot be discovered
+ * by the browser until the entry chunk has executed, so it is a *serial* round
+ * trip before the page can even start fetching its data. On the ticket list that
+ * put a chunk download directly in front of `GET /api/tickets`, and it showed a
+ * full-page spinner while it happened. These four are small — no charts, no heavy
+ * dependencies — and belong in the entry bundle they were being excluded from.
+ *
+ * **Lazy**: everything a student never opens. The admin pages pull in Recharts
+ * (about 400 kB), the DEV console pulls in thirty-five tool panels, and the auth
+ * pages are visited once. Keeping those out of the student bundle is the reason
+ * lazy loading is here at all, and that reasoning is unchanged.
+ *
+ * The measurable effect is that a student downloads *less* than before, not more:
+ * the four eager pages together are a fraction of what was already being sent,
+ * and vite.config.js now splits the vendor code so React and the router are
+ * cached separately from application code.
+ *
+ * SUSPENSE PLACEMENT
+ * ------------------------------------------------------------
+ * `<Suspense>` is inside `<Layout>` rather than around it. Above the layout, a
+ * lazy route meant the entire shell — header, navigation, theme — waited on the
+ * chunk, so the app rendered as a blank spinner and then appeared all at once.
+ * Inside, the shell paints immediately and only the page area waits, which is
+ * both faster to first paint and far less jarring.
  */
 
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
@@ -28,17 +56,34 @@ import {
   RedirectIfAuthenticated,
 } from './components/RouteGuards.jsx';
 
-const Home = lazy(() => import('./pages/Home.jsx'));
+/*
+ * Eager: the student path. See the note above on why these are not lazy.
+ */
+import Home from './pages/Home.jsx';
+import TicketList from './pages/TicketList.jsx';
+import TicketDetail from './pages/TicketDetail.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+
+/*
+ * Lazy: visited once (auth), occasionally (profile, feedback, announcements), or
+ * only by staff. Grouped by audience rather than alphabetically so the split is
+ * legible at a glance.
+ */
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Signup = lazy(() => import('./pages/Signup.jsx'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
-const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
-const TicketList = lazy(() => import('./pages/TicketList.jsx'));
-const TicketDetail = lazy(() => import('./pages/TicketDetail.jsx'));
+
 const NewTicket = lazy(() => import('./pages/NewTicket.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 const Feedback = lazy(() => import('./pages/Feedback.jsx'));
+const Announcements = lazy(() => import('./pages/Announcements.jsx'));
+const TrackTicket = lazy(() => import('./pages/TrackTicket.jsx'));
+
+/*
+ * Staff and admin. These are the chunks worth keeping out of a student's
+ * download: Analytics alone pulls in Recharts.
+ */
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const UserManagement = lazy(() => import('./pages/UserManagement.jsx'));
@@ -46,8 +91,7 @@ const Moderation = lazy(() => import('./pages/Moderation.jsx'));
 const FeedbackReview = lazy(() => import('./pages/FeedbackReview.jsx'));
 const DepartmentManagement = lazy(() => import('./pages/DepartmentManagement.jsx'));
 const PortalSettings = lazy(() => import('./pages/PortalSettings.jsx'));
-const Announcements = lazy(() => import('./pages/Announcements.jsx'));
-const TrackTicket = lazy(() => import('./pages/TrackTicket.jsx'));
+
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 const Forbidden = lazy(() => import('./pages/Forbidden.jsx'));
 
@@ -62,6 +106,23 @@ const Forbidden = lazy(() => import('./pages/Forbidden.jsx'));
 const DevConsole = lazy(() => import('./pages/dev/DevConsole.jsx'));
 const DevToolView = lazy(() => import('./pages/dev/DevToolView.jsx'));
 
+/**
+ * The shell, with the page area behind its own Suspense boundary.
+ *
+ * `Layout` renders the header and navigation and puts an `<Outlet />` where the
+ * page goes; this wraps that outlet so a lazy page suspends *inside* the shell
+ * instead of replacing it.
+ */
+function LayoutWithSuspense() {
+  return (
+    <Layout>
+      <Suspense fallback={<FullPageSpinner />}>
+        <Outlet />
+      </Suspense>
+    </Layout>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -70,13 +131,13 @@ export default function App() {
         <ThemeProvider>
           <AuthProvider>
             <ToastProvider>
-            {/* Inside ToastProvider (it needs useToast) but outside
-                Suspense, so a waiting update can still be announced while
-                a lazy route is loading. */}
-            <UpdatePrompt />
-            <Suspense fallback={<FullPageSpinner />}>
+              {/* Inside ToastProvider (it needs useToast) but outside the
+                  route tree, so a waiting update can still be announced while
+                  a lazy route is loading. */}
+              <UpdatePrompt />
+
               <Routes>
-                <Route element={<Layout />}>
+                <Route element={<LayoutWithSuspense />}>
                   {/* Public */}
                   <Route index element={<Home />} />
                   <Route path="tickets" element={<TicketList />} />
@@ -173,8 +234,7 @@ export default function App() {
                   <Route path="404" element={<NotFound />} />
                   <Route path="*" element={<Navigate to="/404" replace />} />
                 </Route>
-                </Routes>
-              </Suspense>
+              </Routes>
             </ToastProvider>
           </AuthProvider>
         </ThemeProvider>

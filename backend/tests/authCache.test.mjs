@@ -165,11 +165,21 @@ test('the cache reports its size for diagnostics', () => {
 });
 
 test('the TTL is short enough to be a backstop, not a session store', () => {
-  // If someone raises this to minutes, correctness starts depending on the
-  // invalidation hooks alone — and a missed hook becomes a lingering
-  // privilege. Ten seconds is the outer bound this design assumes.
+  /*
+   * The bound moved from 10s to 30s when the TTL was raised from 6s to 30s to
+   * cut a 200–400ms Supabase Auth round trip off every request that arrived
+   * after a short pause. The reasoning behind the original bound still holds and
+   * is why this is 30 and not 300: at *minutes*, correctness would rest on the
+   * invalidation hooks alone, and a missed hook would become a lingering
+   * privilege rather than a brief one.
+   *
+   * What the assertion is really protecting is the shape of the design — this is
+   * a request-burst cache, not a session store. Anything in the seconds range
+   * keeps a hand-edited deactivation inside the window somebody would wait
+   * before checking whether it worked; anything longer does not.
+   */
   assert.ok(
-    authCacheStats().ttlMs <= 10_000,
+    authCacheStats().ttlMs <= 30_000,
     'session cache TTL must stay in the seconds range'
   );
 });

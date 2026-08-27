@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { timeAgo } from '../lib/constants.js';
 import { Spinner } from '../components/Spinner.jsx';
+import UserName from '../components/UserName.jsx';
 
 function Poll({ poll, onVoted }) {
   const toast = useToast();
@@ -419,8 +420,17 @@ export default function Announcements() {
               </p>
 
               {a.author && (
-                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                  — {a.author.fullName}
+                /*
+                 * Rendered through UserName so the author carries their
+                 * verification badge, as they do on every ticket and comment.
+                 * This was a bare `{a.author.fullName}`, which meant an
+                 * announcement — the one place the SRC speaks to everybody at
+                 * once, and therefore the place impersonation would matter most
+                 * — was the only surface with no verification mark at all.
+                 */
+                <p className="mt-3 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                  <span aria-hidden="true">—</span>
+                  <UserName user={a.author} showRoleLabel />
                 </p>
               )}
 

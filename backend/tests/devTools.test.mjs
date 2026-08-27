@@ -387,6 +387,60 @@ describe('safeJson', () => {
     assert.equal(output.list[0].apiKey, REDACTED);
   });
 
+  /*
+   * The other half of the rule, and the half that shipped broken.
+   *
+   * The first version of the redaction pattern was borrowed verbatim from
+   * lib/logger.js, whose loose substring matching is right for a log line and
+   * wrong for a structured payload. `key`, `passed` and `session` are ordinary
+   * field names in this API's own responses, and redacting them turned four
+   * working tools into ones that displayed `[redacted]` where data belonged —
+   * most visibly the Workflow Simulator, whose dropdown submitted the literal
+   * string "[redacted]" as the workflow name and produced "Unknown workflow".
+   *
+   * A rule that redacts too much is a bug of the same order as one that redacts
+   * too little, so both directions are asserted.
+   */
+  test('does NOT redact ordinary identifier and metric field names', () => {
+    const output = safeJson({
+      // Feature flags, settings, simulator workflows and cleanup categories all
+      // use `key` as their identifier.
+      key: 'comments.new-editor',
+      // Every pass/fail verdict in the simulator's step list.
+      passed: true,
+      // Cache sizes reported by the Cache Manager and the health dashboard.
+      authSessions: { size: 12 },
+      cachedSessions: 12,
+      // A push endpoint's comparable fingerprint, which exists precisely so two
+      // devices can be told apart without exposing the URL.
+      endpointFingerprint: 'a1b2c3d4e5f6',
+      // The DEV tool registry's own fields.
+      keyboard: 'shortcut',
+      bypassed: false,
+    });
+
+    assert.equal(output.key, 'comments.new-editor');
+    assert.equal(output.passed, true);
+    assert.deepEqual(output.authSessions, { size: 12 });
+    assert.equal(output.cachedSessions, 12);
+    assert.equal(output.endpointFingerprint, 'a1b2c3d4e5f6');
+    assert.equal(output.keyboard, 'shortcut');
+    assert.equal(output.bypassed, false);
+  });
+
+  test('still redacts the Web Push key container and the endpoint itself', () => {
+    // `keys` (plural) is the container holding p256dh and auth; `endpoint` is the
+    // capability URL. Both are whole-word matches, which is what lets the
+    // singular `key` and `endpointFingerprint` through above.
+    const output = safeJson({
+      keys: { p256dh: 'x', auth: 'y' },
+      endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+    });
+
+    assert.equal(output.keys, REDACTED);
+    assert.equal(output.endpoint, REDACTED);
+  });
+
   test('redacts a push subscription endpoint, which is a live capability URL', () => {
     const output = safeJson({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc123' });
     assert.equal(output.endpoint, REDACTED);
@@ -397,6 +451,26 @@ describe('safeJson', () => {
     assert.equal(safeJson({ bytes: 1024n }).bytes, 1024);
     // Past 2^53 it becomes a string, so a table size cannot be silently rounded.
     assert.equal(typeof safeJson({ bytes: 2n ** 60n }).bytes, 'string');
+  });
+
+  /*
+   * The crash that took the whole Database Diagnostics page down.
+   *
+   * A Postgres `numeric` column arrives through Prisma as a Decimal.js instance
+   * whose own enumerable fields are `{ s, e, d }`. Without this branch the walk
+   * treated it as a plain object and serialised those internals, so a rounded
+   * millisecond figure reached the client as `{"s":1,"e":4,"d":[58461,9000000]}`.
+   * React then threw "Objects are not valid as a React child" and the error
+   * boundary replaced the page.
+   */
+  test('converts a Decimal-like value to a number', () => {
+    const decimal = { s: 1, e: 4, d: [58461, 9000000], toNumber: () => 58461.894 };
+    assert.equal(safeJson({ totalMs: decimal }).totalMs, 58461.894);
+  });
+
+  test('a Decimal too large for a double becomes a string, not Infinity', () => {
+    const huge = { toNumber: () => Infinity, toString: () => '1e400' };
+    assert.equal(safeJson({ value: huge }).value, '1e400');
   });
 
   test('serialises dates as ISO strings and buffers by length', () => {

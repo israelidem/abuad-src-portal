@@ -166,6 +166,15 @@ export const ticketApi = {
     api.patch(`/api/tickets/${id}/comments/${commentId}`, { body }),
   deleteComment: (id, commentId) => api.delete(`/api/tickets/${id}/comments/${commentId}`),
 
+  /**
+   * Sends a comment to the moderation queue. Admin only, reason required.
+   *
+   * Distinct from `deleteComment`: this hides the comment and asks somebody to
+   * decide, leaving the trail an appeal would be judged on. Deleting skips that.
+   */
+  flagComment: (id, commentId, reason) =>
+    api.post(`/api/tickets/${id}/comments/${commentId}/flag`, { reason }),
+
   rate: (id, score, comment) => api.post(`/api/tickets/${id}/rating`, { score, comment }),
   reopen: (id, reason) => api.patch(`/api/tickets/${id}/reopen`, { reason }),
 
@@ -271,6 +280,17 @@ export const notificationApi = {
   markRead: (id) => api.patch(`/api/notifications/${id}/read`),
   markAllRead: () => api.patch('/api/notifications/read-all'),
 
+  /**
+   * Empties the bell.
+   *
+   * `unreadToo` defaults to false on the server, which clears only what the user
+   * has already seen. An unread notification is something they have not looked at
+   * yet, so removing it takes an explicit ask — the UI offers both and says which
+   * it is doing.
+   */
+  clearAll: (unreadToo = false) =>
+    api.delete('/api/notifications', { params: unreadToo ? { unreadToo: 'true' } : undefined }),
+
   // Public key, so no auth needed — the client must fetch it before it
   // can call pushManager.subscribe().
   vapidKey: (options) => api.get('/api/notifications/vapid-public-key', { ...options, auth: false }),
@@ -298,6 +318,32 @@ export const departmentApi = {
   // reports which happened in `deactivated`. Callers should surface that
   // distinction rather than claiming "deleted".
   remove: (id) => api.delete(`/api/departments/${id}`),
+
+  // ---- Staffing -------------------------------------------------------
+  //
+  // A department had no way to have people on it: `profiles.department_id`
+  // existed in the schema and nothing could write it, so every desk showed
+  // "0 staff" and reports could only be assigned by guessing who covered what.
+
+  /**
+   * Every account a report can be assigned to.
+   *
+   * Staff-visible, not admin-only: the point is the assignee picker in the
+   * Representative Controls, and a rep has to be able to hand a report to a
+   * colleague. Carries each person's open assignment count so the picker can
+   * show who is already loaded.
+   */
+  staff: (options) => api.get('/api/departments/staff', options),
+
+  /// Who staffs one desk.
+  deskStaff: (id, options) => api.get(`/api/departments/${id}/staff`, options),
+
+  /// Puts a rep or admin on a desk. Admin only, audited.
+  addStaff: (id, userId) => api.post(`/api/departments/${id}/staff`, { userId }),
+
+  /// Takes them off. Existing ticket assignments are deliberately left in
+  /// place — the response reports how many, so the UI can say so.
+  removeStaff: (id, userId) => api.delete(`/api/departments/${id}/staff/${userId}`),
 };
 
 // ------------------------------------------------------------

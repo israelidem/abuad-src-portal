@@ -15,6 +15,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { ticketApi, departmentApi } from '../lib/api.js';
 import { uploadAttachment, removeAttachment } from '../lib/uploads.js';
 import { CATEGORIES, URGENCIES } from '../lib/constants.js';
+import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import AttachmentPicker from '../components/AttachmentPicker.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 
@@ -57,6 +58,8 @@ export default function NewTicket() {
   const { profile, user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+
+  const { settings: portalSettings } = usePortalSettings();
 
   const [departments, setDepartments] = useState([]);
   const [files, setFiles] = useState([]);
@@ -328,7 +331,21 @@ export default function NewTicket() {
           )}
         </div>
 
-        <AttachmentPicker files={files} onChange={setFiles} disabled={submitting} />
+        {/*
+          The cap comes from the portal settings, not from a constant.
+
+          `maxAttachmentsPerTicket` is an admin-editable setting the API has
+          always enforced, but the picker hardcoded its own limit — so raising the
+          setting to 8 changed nothing a student could see, and the eighth file
+          was refused by a validator that still said "5". The setting is public
+          precisely so the form can honour it.
+        */}
+        <AttachmentPicker
+          files={files}
+          onChange={setFiles}
+          disabled={submitting}
+          maxFiles={portalSettings.maxAttachmentsPerTicket}
+        />
 
         {/*
           One choice instead of two checkboxes.

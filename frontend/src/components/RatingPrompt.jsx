@@ -86,6 +86,27 @@ export default function RatingPrompt() {
    * It is a single indexed lookup, so this is not the notification-polling
    * mistake — there is no interval here.
    */
+  /**
+   * Wait first, then ask the server whether to show anything.
+   *
+   * WHY THE ORDER MATTERS
+   * ------------------------------------------------------------
+   * This used to call `ratingState` on mount and *then* start the 90-second
+   * timer. So every page load spent a request — in the third wave, behind the
+   * session resolution and the profile fetch, competing with the ticket list on a
+   * single-instance API — to learn something it would not act on for a minute and
+   * a half. On the overwhelming majority of visits the answer was never used at
+   * all, because the user navigated away first.
+   *
+   * Now the timer runs first and the request happens only if the user is still
+   * here after 90 seconds of *visible* time, which is the only case where the
+   * answer can change anything. That removes one request from the critical window
+   * of every single page load, at no cost to the feature: the prompt appears at
+   * the same moment it did before, having asked one round trip later.
+   *
+   * The local snooze is still checked synchronously up front, so a user who
+   * dismissed it today does not even start a timer.
+   */
   useEffect(() => {
     if (!user) return undefined;
     if (Date.now() < readSnooze()) return undefined;
@@ -97,48 +118,48 @@ export default function RatingPrompt() {
 
     const controller = new AbortController();
 
-    const arm = () => {
-      /**
-       * Accumulate only visible time.
-       *
-       * A plain setTimeout would fire for a tab left open in another
-       * window, so the prompt would be waiting on a page the user never
-       * looked at. Counting in one-second ticks while visible is closer to
-       * "has used the portal for a while".
-       */
-      timer = setInterval(() => {
-        if (document.visibilityState !== 'visible') {
-          lastTick = Date.now();
-          return;
-        }
-        const now = Date.now();
-        visibleMs += now - lastTick;
-        lastTick = now;
-
-        if (visibleMs >= VISIBLE_MS_BEFORE_PROMPT) {
-          clearInterval(timer);
-          timer = null;
-          if (!cancelled) {
-            // Remember what had focus, to restore it on close.
-            openerRef.current = document.activeElement;
-            setOpen(true);
-          }
-        }
-      }, 1_000);
+    /** Asks the server, and opens only if it says so. */
+    const askAndMaybeOpen = () => {
+      feedbackApi
+        .ratingState({ signal: controller.signal })
+        .then((state) => {
+          if (cancelled || !state?.shouldPrompt) return;
+          // Remember what had focus, to restore it on close.
+          openerRef.current = document.activeElement;
+          setOpen(true);
+        })
+        .catch(() => {
+          /**
+           * Silent by design. If the state check fails the prompt simply
+           * never appears — an unavailable endpoint must not produce an
+           * error toast for a feature the user did not ask for.
+           */
+        });
     };
 
-    feedbackApi
-      .ratingState({ signal: controller.signal })
-      .then((state) => {
-        if (!cancelled && state?.shouldPrompt) arm();
-      })
-      .catch(() => {
-        /**
-         * Silent by design. If the state check fails the prompt simply
-         * never appears — an unavailable endpoint must not produce an
-         * error toast for a feature the user did not ask for.
-         */
-      });
+    /**
+     * Accumulate only visible time.
+     *
+     * A plain setTimeout would fire for a tab left open in another window, so the
+     * prompt would be waiting on a page the user never looked at. Counting in
+     * one-second ticks while visible is closer to "has used the portal for a
+     * while".
+     */
+    timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        lastTick = Date.now();
+        return;
+      }
+      const now = Date.now();
+      visibleMs += now - lastTick;
+      lastTick = now;
+
+      if (visibleMs >= VISIBLE_MS_BEFORE_PROMPT) {
+        clearInterval(timer);
+        timer = null;
+        if (!cancelled) askAndMaybeOpen();
+      }
+    }, 1_000);
 
     return () => {
       cancelled = true;
