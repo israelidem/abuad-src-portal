@@ -21,7 +21,8 @@ inspecting and, where necessary, correcting the running system.
 7. [Security controls](#7-security-controls)
 8. [Verification](#8-verification)
 9. [Limitations](#9-limitations)
-10. [Adding a tool](#10-adding-a-tool)
+10. [Bugs found in use](#11-bugs-found-in-use-and-what-they-were)
+11. [Adding a tool](#12-adding-a-tool)
 
 ---
 
@@ -141,7 +142,7 @@ UI renders its badge from the same field.
 Alert rules live server-side in `routes/dev/overview.js` so the console cannot
 show a green header while the API believes something is wrong. The page also
 diffs its own tool registry against the server's and reports any drift — see
-[§10](#10-adding-a-tool).
+[§12](#12-adding-a-tool).
 
 ### Monitoring
 
@@ -149,12 +150,21 @@ diffs its own tool registry against the server's and reports any drift — see
 | --- | --- | --- | --- |
 | 1 | **System Health Dashboard** | read | Per-subsystem status: process, database, settings read, attachment storage, Web Push, moderation filter, session cache. Plus event-loop lag. |
 | 2 | **System Metrics** | read | Memory (RSS, heap, external), CPU, host load, uptime, handle counts, traffic counters, cache sizes, exact row counts. |
-| 3 | **Global Error Logs** | **mutate** | Every 5xx with its *real* message and stack — the text production responses replace with "an unexpected error occurred". Searchable. Clearing requires `CLEAR`. |
+| 3 | **Global Error Logs** | **mutate** | Every 5xx *and* every browser crash, with the real message and stack — the text production responses replace with "an unexpected error occurred". Filterable by origin. Clearing requires `CLEAR`. |
 | 4 | **API Request Inspector** | read | The access log, queryable: request id, method, path, status, duration, caller role, IP bucket. |
 | 20 | **Dependency Health Monitor** | read | Live probes: Postgres round trip, Supabase Auth admin call, Cloudinary `/ping`, Web Push configuration, uncached settings read. Plus installed versions. |
 
 Tool 1 is deliberately separate from the public `GET /health`, which must stay a
 single cheap query for the keep-alive workflow.
+
+Tool 3 shows browser crashes alongside server errors. The error boundary told
+users "this has been logged" and then only called `console.error`, so a blank page
+on a student's phone left no trace anywhere a maintainer could read. It now posts
+to `POST /api/client-errors` — open to any visitor, because a crash on the login
+page is exactly the kind that would otherwise never be reported, and rate-limited
+to 20 per 10 minutes by IP because a component that throws on every render would
+otherwise report continuously. Entries are labelled `browser` and are user-supplied,
+so they are a report rather than evidence.
 
 ### Users
 
@@ -217,6 +227,20 @@ Tool 12 defaults to your own account. Targeting anyone else requires the typed
 phrase `SEND TO USER`, enforced by the endpoint — a notification arriving on a
 student's phone at 2am is a real cost borne by a real person. The in-app
 notification row is **not** created by default; the thing being tested is push.
+
+It reports the outcome **per device**, with the push service's own status code and
+the host that accepted it. A count alone cannot distinguish "FCM took the message
+and the phone is dozing" from "Mozilla rejected it", which is precisely the
+ambiguity that makes an accepted-but-never-displayed push impossible to chase.
+Messages are now sent with `urgency: 'high'` and a one-hour TTL: at the default
+urgency, FCM and APNs are entitled to hold a message until the device next wakes,
+which produced exactly the reported symptom — the in-app bell updating immediately
+while the system notification never appeared. Everything this portal pushes is a
+direct response to something the user is involved in, so `high` is the honest
+classification rather than an attempt to game delivery. The panel also lists what
+to check when a push is accepted and nothing arrives, since the remaining causes
+(Focus Assist, Do Not Disturb, revoked browser permission, iOS requiring the site
+be added to the Home Screen) are all invisible to the server.
 
 Tool 13 is honest about there being no broker. The portal writes the notification
 row and fires push inline (`services/pushService.js`), so there is no queue depth
@@ -999,11 +1023,113 @@ source hit its cap.
 ### The client registry is a mirror
 
 `frontend/src/lib/devTools.js` mirrors `backend/src/config/devTools.js`. See
-[§10](#10-adding-a-tool) for why, and for the two mechanisms that catch drift.
+[§12](#12-adding-a-tool) for why, and for the two mechanisms that catch drift.
 
 ---
 
-## 10. Adding a tool
+## 11. Bugs found in use, and what they were
+
+The console shipped with four defects that only appeared once it was being used
+against real data. Each is recorded here because the cause was in every case
+somewhere other than where the symptom was.
+
+### The Workflow Simulator refused every workflow
+
+**Symptom:** picking any workflow and running it returned `Unknown workflow
+"[redacted]"`, and the signup form's two inputs shared one value.
+
+**Cause:** not in the simulator. `safeJson` in `services/devGuards.js` borrowed its
+redaction pattern verbatim from `lib/logger.js`, whose deliberately loose substring
+matching is right for a log line and wrong for a structured payload. It matched
+`key` — the identifier field across this API's own responses — so every workflow
+and every input field came back with the same redacted key. The dropdown then
+submitted the literal string `[redacted]`, and two inputs wrote to one slot in the
+same state object. `pass` also matched `passed`, so every step verdict in the
+simulator's result read `[redacted]`, and `session` matched `authSessions`.
+
+**Fix:** the pattern is now a list of anchored per-credential patterns rather than
+one loose alternation. `keys` (the Web Push key container) and `endpoint` are
+matched as whole words, so the singular `key` and `endpointFingerprint` pass
+through. `tests/devTools.test.mjs` asserts both directions — that each credential
+shape is redacted *and* that each legitimate field name survives — because a rule
+that redacts too much is a bug of the same order as one that redacts too little.
+
+### Database Diagnostics crashed the page
+
+**Symptom:** the panel showed the error boundary's "Something went wrong", and the
+error was not in the Global Error Log.
+
+**Two independent causes.** The crash: `pg_stat_statements` timings were rounded
+with `ROUND(...::numeric, n)`, and Postgres `numeric` arrives through Prisma as a
+Decimal.js instance whose own enumerable fields are `{ s, e, d }`. `safeJson`
+walked into it and serialised those internals, so a millisecond figure reached the
+client as `{"s":1,"e":4,"d":[58461,9000000]}`. React threw "Objects are not valid as
+a React child" and unmounted the tree. Fixed at the source (`::float8`, rounding in
+JavaScript), with `safeJson` now converting any `toNumber`-bearing value, and a
+`renderable()` backstop in the table component so one unexpected column type can
+never again take down a whole diagnostics screen.
+
+The missing log entry: the error was in the *browser*, and the Global Error Log only
+ever contained server-side 5xx responses. See tool 3 above.
+
+Two smaller faults in the same panel: the sequences probe selected
+`pg_sequences.is_called`, which does not exist on that view, failing the whole probe;
+and the longest-active-query figure was measured against `now()`, the transaction
+start time, so it reported a negative duration.
+
+### Push notifications arrived in-app but not on the device
+
+**Cause:** default urgency. See tool 12 above.
+
+### Every request was twice as slow as it needed to be
+
+**Symptom:** the ticket list took seconds to load with four tickets on it.
+
+**Cause:** `connection_limit=1` in `DATABASE_URL`. With a pool of one, Prisma cannot
+run two queries concurrently, so every `Promise.all` in the codebase was serialised
+onto a single connection while still looking concurrent in the source. Measured:
+
+| | limit=1 | limit=5 |
+| --- | --- | --- |
+| two trivial queries in `Promise.all` | 1840ms | 737ms |
+| ticket list (`count` + `findMany`) | 1854ms | 781ms |
+
+A round trip to the Supabase pooler is ~650ms from a development machine, so the
+pool size was turning every concurrent pair into a serial one.
+
+`connection_limit=1` is Prisma's own recommendation — for *serverless* deployments,
+where many short-lived function instances each open a pool. This API is one
+long-lived Express process holding one pool for its life, which is the opposite
+shape.
+
+`lib/prisma.js` now raises that specific value, loudly, and respects every other
+value untouched; `DATABASE_CONNECTION_LIMIT` forces anything including 1. The
+reasoning for overriding an explicit setting — normally indefensible — is argued in
+full in that file's header, and `tests/prismaPool.test.mjs` pins the exact boundary
+so a future change cannot widen it to "small values".
+
+Also addressed in the same pass, each measured rather than assumed:
+
+- The ticket list fetched `attachments`, `rating`, `assignedTo` and `_count` that no
+  ticket card renders. Prisma issues one query per relation, so that was four
+  avoidable round trips per page. `ticketListInclude` is now a separate, narrower
+  shape from the detail view's.
+- The viewer's votes were a *third* query issued after the page came back, which
+  could not start until the ids were known. Now a filtered relation inside the same
+  query.
+- The session cache TTL was 6 seconds, which expired between one click and the next
+  and made most requests pay a 200–400ms Supabase Auth round trip. Raised to 30s;
+  the invalidation hooks, not the TTL, are what make it correct.
+- `GET /api/admin/maintenance` and `GET /api/departments` now carry `Cache-Control`,
+  so a repeat navigation skips them entirely. Per-viewer responses deliberately do
+  not — see `middleware/httpCache.js` for the rule.
+- `relationJoins` was tried and rejected: 739ms vs 781ms on the list, and slightly
+  *worse* on the detail view. The note in `schema.prisma` records the measurement so
+  nobody re-tries it on a hunch.
+
+---
+
+## 12. Adding a tool
 
 1. Add an entry to `backend/src/config/devTools.js` — id, number, name, category,
    `kind`, purpose, endpoints, `confirm`, `audited`, `limits`.
