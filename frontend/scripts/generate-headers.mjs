@@ -158,23 +158,66 @@ async function main() {
   if (!apiOrigin) missing.push('VITE_API_URL');
   if (!supabaseOrigin) missing.push('VITE_SUPABASE_URL');
 
-  if (missing.length > 0) {
-    /*
-     * Deliberately a hard failure, not a warning.
-     *
-     * A CSP emitted without the API origin blocks every request the app makes.
-     * In report-only mode that is merely noisy; enforcing it would take the
-     * portal down. Refusing to write the file is the safe outcome.
-     */
+  /**
+   * How a missing origin is handled depends on whether the policy would be
+   * enforced. The severity of the failure has to match the severity of the
+   * consequence, and the first version of this script got that inverted.
+   *
+   * ## What went wrong
+   *
+   * It failed the build unconditionally, reasoning that a CSP without the API
+   * origin blocks every request the app makes. True — but only when the policy is
+   * *enforced*. The default is `Content-Security-Policy-Report-Only`, where a
+   * wrong policy does nothing at all except generate violation reports.
+   *
+   * So on a Vercel preview deployment, where `VITE_API_URL` is scoped to
+   * Production and not Preview, this killed the whole build. No deployment, over a
+   * header that would have had zero user-facing effect. **That is strictly worse
+   * than the outcome it was protecting against.**
+   *
+   * ## What it does now
+   *
+   *   report-only  warn loudly, emit every header that does NOT depend on an
+   *                origin, omit the CSP, exit 0. Nothing is lost that the
+   *                deployment would otherwise have had, and the operator gets a
+   *                message naming the setting to fix.
+   *
+   *   enforcing    hard failure. An enforced policy missing the API origin takes
+   *                the portal down, and that must not be reachable by forgetting
+   *                an environment variable.
+   */
+  const degraded = missing.length > 0;
+
+  if (degraded && enforce) {
     console.error(
-      `generate-headers: cannot build a correct policy without ${missing.join(', ')}.\n` +
-        '  These are the origins connect-src must allow. They are normally read from\n' +
-        '  the preconnect hints in the built index.html; if those still contain the\n' +
-        '  literal %VITE_...% placeholders then the build had no environment.\n' +
-        '  Set the variables in the build environment and rebuild.'
+      `generate-headers: refusing to emit an ENFORCED policy without ${missing.join(', ')}.\n\n` +
+        '  An enforced CSP whose connect-src omits the API origin blocks every\n' +
+        '  request the app makes. That is a broken portal, not a broken header.\n\n' +
+        '  These are normally read from the preconnect hints in the built\n' +
+        '  index.html. If those still contain the literal %VITE_...% placeholders,\n' +
+        '  the build had no environment:\n\n' +
+        '    Vercel     Settings > Environment Variables — the variables must be\n' +
+        '               enabled for the environment being built (Preview as well as\n' +
+        '               Production), or a preview deploy has none.\n' +
+        '    Cloudflare Settings > Build > Variables and Secrets.\n\n' +
+        '  Or build report-only (drop --enforce) until they are set.\n'
     );
     process.exitCode = 1;
     return;
+  }
+
+  if (degraded) {
+    console.warn(
+      `generate-headers: ${missing.join(', ')} not available — emitting headers WITHOUT a CSP.\n\n` +
+        '  The build is not failed for this. The policy would be report-only, so a\n' +
+        '  missing one has no user-facing effect, and every other header here\n' +
+        '  (nosniff, Referrer-Policy, Permissions-Policy, HSTS, cache rules) is\n' +
+        '  origin-independent and still worth emitting.\n\n' +
+        '  To get the CSP, set the variables for THIS build environment:\n' +
+        '    Vercel     Settings > Environment Variables, enabled for Preview too\n' +
+        '    Cloudflare Settings > Build > Variables and Secrets\n\n' +
+        '  A --enforce build will refuse rather than warn.\n'
+    );
   }
 
   /*
@@ -307,6 +350,16 @@ async function main() {
   const cspHeader = enforce ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
 
   /*
+   * The CSP line, or nothing.
+   *
+   * Omitted entirely when an origin is missing rather than emitted with a hole in
+   * it. A `connect-src` listing only `'self'` would be a policy that is wrong in a
+   * way a reader might not notice — worse than no policy, because it looks like
+   * one. The warning above says what is absent and why.
+   */
+  const cspLine = degraded ? '' : `\n  ${cspHeader}: ${csp}`;
+
+  /*
    * `_headers` rules are matched most-specific-first by Cloudflare, but the
    * values are not merged across matching rules for the same header name — the
    * most specific match wins outright. The security headers are therefore
@@ -314,9 +367,19 @@ async function main() {
    */
   const headers = `# GENERATED by scripts/generate-headers.mjs — do not edit by hand.
 #
-# Mode: ${enforce ? 'ENFORCING' : 'REPORT-ONLY'}
+# Mode: ${enforce ? 'ENFORCING' : 'REPORT-ONLY'}${degraded ? ' — CSP OMITTED, see below' : ''}
 # Built: ${new Date().toISOString()}
+#${
+  degraded
+    ? `
+# NO CSP IN THIS FILE. ${missing.join(', ')} was not available at build time, so
+# connect-src and img-src could not name the API and Supabase origins. Every other
+# header below is origin-independent and is present as normal.
 #
+# Set the variables for this build environment and redeploy to get the policy.
+#`
+    : ''
+}
 # Regenerate with:
 #   node scripts/generate-headers.mjs${enforce ? ' --enforce' : ''}
 #
@@ -324,8 +387,7 @@ async function main() {
 # Editing that script changes the hash, so this file must be regenerated as
 # part of every build. See package.json "build".
 
-/*
-  ${cspHeader}: ${csp}
+/*${cspLine}
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()

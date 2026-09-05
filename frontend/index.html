@@ -31,12 +31,20 @@
       it the browser opens a second connection for the real fetch and the hint
       is wasted.
 
-      The `%VITE_*%` placeholders are substituted by Vite at build time, so these
-      follow the deployment rather than being hardcoded — the production build
-      points at Render and Supabase, a local build points at localhost, and
+      The two hrefs below are Vite placeholders, substituted at build time, so
+      these follow the deployment rather than being hardcoded — the production
+      build points at Render and Supabase, a local build points at localhost, and
       neither needs editing. Both values already ship inside the JavaScript
-      bundle, so nothing is exposed here that was not public already. If a
-      variable is unset the literal placeholder remains, which browsers ignore.
+      bundle, so nothing is exposed here that was not public already.
+
+      If a variable is unset the literal placeholder remains, which browsers
+      ignore. scripts/generate-headers.mjs reads these same hrefs to build the
+      CSP, so an unset variable there means a build with no environment — see the
+      warning it emits.
+
+      Written without repeating the placeholder pattern in prose: Vite scans this
+      file for anything of that shape and warns about every occurrence, including
+      ones inside a comment, which buried the warning that actually mattered.
     -->
     <link rel="preconnect" href="%VITE_API_URL%" crossorigin />
     <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />

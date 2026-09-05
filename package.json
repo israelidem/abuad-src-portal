@@ -3,6 +3,11 @@
   "version": "2.0.0",
   "private": true,
   "description": "ABUAD SRC Portal — student feedback and complaint tracking",
+  "//packageManager": "Pins the package manager for CI. Cloudflare Workers Builds picks a manager by sniffing for a lockfile, and this repository has none at the root — only backend/ and frontend/ do. With nothing to sniff it chose bun, ran `bun install` against a root package.json with zero dependencies, reported 'No packages! Deleted empty lockfile', and the build then failed with 'vite: not found' because frontend/node_modules was never created. Naming the manager removes the guess.",
+  "packageManager": "npm@12.0.1",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "npm --prefix backend run dev",
     "dev:api": "npm --prefix backend run dev",
@@ -11,6 +16,8 @@
     "check:secrets": "node scripts/check-worker-secrets.mjs",
     "install:all": "npm --prefix backend install && npm --prefix frontend install",
     "build": "npm --prefix frontend run build",
+    "//build:web": "Self-contained frontend build: installs before building. Use this as the build command when a host is pointed at the REPOSITORY ROOT rather than at frontend/. `build` above assumes dependencies are already present, which is true locally and false on a fresh CI checkout. Preferred setup is still root directory = frontend, which makes this unnecessary.",
+    "build:web": "npm --prefix frontend ci && npm --prefix frontend run build",
     "lint": "npm --prefix frontend run lint",
     "smoke": "npm --prefix backend run smoke",
     "test": "npm --prefix backend test && npm --prefix frontend test",
