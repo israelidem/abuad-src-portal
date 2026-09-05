@@ -28,9 +28,9 @@ import { ApiError } from '../utils/ApiError.js';
 import {
   buildUploadSignature,
   isCloudinaryConfigured,
+  isClaimableUploadPath,
   deleteImage,
 } from '../services/cloudinaryService.js';
-import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 
 const router = express.Router();
@@ -133,24 +133,34 @@ router.delete(
     // parameter would not capture.
     const publicId = req.params.publicId;
 
-    if (!publicId || publicId.includes('..')) {
+    if (!publicId) {
       throw new ApiError(400, 'Invalid image reference.');
     }
 
-    // Must live under this deployment's folder. Prevents a caller reaching
-    // other content in a shared Cloudinary account.
-    if (!publicId.startsWith(`${env.cloudinary.folder}/`)) {
-      throw new ApiError(403, 'Not permitted.');
-    }
-
-    const ownsPath = publicId.includes(`/u/${req.user.id}/`);
-    const isAnonPath = /\/anon\/[0-9a-f-]{36}\//i.test(publicId);
-
-    if (!ownsPath && !isAnonPath) {
+    /*
+     * The three cases described above, evaluated by the shared predicate rather
+     * than re-implemented here.
+     *
+     * This endpoint used to carry its own copy of the rule: a traversal check, a
+     * deployment-folder prefix test, `includes('/u/<id>/')` and a loose
+     * `[0-9a-f-]{36}` segment match. That was correct but it was the only copy,
+     * and the create endpoints — which need exactly the same rule and are the
+     * ones the guard's own documentation warns about — had none. One definition
+     * means the two cannot drift.
+     *
+     * The shared version is slightly stricter than the code it replaces: it
+     * requires a direct child of the authorised folder and a real UUID shape for
+     * the anonymous segment. No path buildUploadSignature can produce is
+     * affected, because it only ever emits `<folder>/<sub>/<scope>/<uuid>`.
+     */
+    if (!isClaimableUploadPath(publicId, { ownerId: req.user.id })) {
       // 403 with no detail. Confirming "that image exists but isn't yours"
       // would turn this into an enumeration oracle.
       throw new ApiError(403, 'Not permitted.');
     }
+
+    const ownsPath = publicId.includes(`/u/${req.user.id}/`);
+    const isAnonPath = !ownsPath;
 
     // Refuse if the image is attached to a ticket (see above).
     const attached = await prisma.ticketAttachment.findFirst({

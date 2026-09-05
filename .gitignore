@@ -21,3 +21,30 @@ frontend/.env.*
 frontend/dist/
 backend/.suite.log 
 .verify-server.log 
+
+# Migration artefacts.
+#
+# backups/ holds database dumps and the before-images written by
+# scripts/repair-poll-counts.mjs. They contain production data — poll
+# questions, vote tallies, and in the case of a dump, student records — so they
+# must never be committed. The directory is created on demand by the scripts
+# that write to it.
+backend/backups/
+
+# Storage inventories and performance baselines record real object keys, file
+# sizes and endpoint timings. Useful locally, not something to publish.
+backend/artifacts/
+
+# Tooling residue.
+firebase-debug.log
+
+# Wrangler.
+#
+# .dev.vars is the local equivalent of `wrangler secret put` — it holds real
+# secrets and must never be committed. scripts/check-worker-secrets.mjs asserts
+# this rule is present, because the committed wrangler.jsonc has no `sync: false`
+# equivalent to make the safe choice the only writable one.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/

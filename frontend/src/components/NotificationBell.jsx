@@ -1,18 +1,34 @@
 /**
  * Header notification bell.
  *
- * Polls rather than holding a socket open: Render's free tier idles and
- * drops long-lived connections, so a 60s poll is both cheaper and more
- * reliable here. Realtime is a later phase.
+ * PRESENTATION ONLY. All fetching, polling and mutation lives in
+ * hooks/useNotifications.js, which owns exactly one poll loop no matter how
+ * many bells are mounted.
+ *
+ * That separation is the fix for a real defect rather than a tidiness
+ * preference: the shell mounts this component twice — once in the desktop
+ * cluster and once in the mobile one, both always present in the React tree
+ * because their responsive visibility is CSS-only — so when this component
+ * owned its own `setInterval`, every signed-in tab ran two 60s polls, two
+ * focus listeners and two service-worker listeners. See the header of
+ * hooks/useNotifications.js for why the fix is a shared store and not the
+ * removal of one mount point.
+ *
+ * Polling rather than a socket: Render's free tier idles and drops long-lived
+ * connections, so a 60s poll is both cheaper and more reliable here. Realtime
+ * is a later phase.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, Check, Trash2 } from 'lucide-react';
 
-import { notificationApi } from '../lib/api.js';
-
-const POLL_MS = 60_000;
+import {
+  useNotifications,
+  markAllRead,
+  markRead,
+  clearAll,
+} from '../hooks/useNotifications.js';
 
 /** "3h ago" — avoids pulling in a date library for one label. */
 function timeAgo(iso) {
@@ -30,8 +46,10 @@ function timeAgo(iso) {
 }
 
 export default function NotificationBell() {
-  const [items, setItems] = useState([]);
-  const [unread, setUnread] = useState(0);
+  // One shared snapshot across every mounted bell. Subscribing here is what
+  // starts the single poll loop; unsubscribing the last bell stops it.
+  const { items, unread } = useNotifications();
+
   const [open, setOpen] = useState(false);
 
   /**
@@ -68,65 +86,6 @@ export default function NotificationBell() {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect) setPanelTop(Math.round(rect.bottom + 8));
   }, []);
-
-  const load = useCallback(async (signal) => {
-    try {
-      const data = await notificationApi.list({ limit: 8 }, { signal });
-      setItems(data.notifications ?? []);
-      setUnread(data.unreadCount ?? 0);
-    } catch {
-      // A failed poll is not worth a toast — the bell just stays as it was.
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    // Wrapped rather than called bare: setState must not run synchronously
-    // during the effect, or React re-renders in a cascade before the first
-    // paint settles.
-    void (async () => {
-      await load(controller.signal);
-    })();
-
-    // Background tabs are throttled hard by every modern browser —
-    // setInterval can be held to once a minute or stopped altogether, and
-    // a phone with the PWA backgrounded may not run it for far longer.
-    // Polling alone therefore meant returning to the tab and seeing a
-    // stale bell for up to a minute, which is what "notifications don't
-    // arrive" actually looked like most of the time.
-    //
-    // Refetching whenever the tab becomes visible again closes that gap:
-    // the moment a student looks at the page, what they see is current.
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') load(controller.signal);
-    }, POLL_MS);
-
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') load(controller.signal);
-    };
-
-    document.addEventListener('visibilitychange', onVisible);
-    // Covers alt-tab back to an already-visible tab, where
-    // visibilitychange does not fire.
-    window.addEventListener('focus', onVisible);
-
-    // A push arriving is the strongest possible signal that the bell is
-    // out of date. The service worker forwards a message on every push,
-    // so an open tab updates immediately instead of waiting for the poll.
-    const onSwMessage = (event) => {
-      if (event.data?.type === 'notification') load(controller.signal);
-    };
-    navigator.serviceWorker?.addEventListener('message', onSwMessage);
-
-    return () => {
-      controller.abort();
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
-      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
-    };
-  }, [load]);
 
   // Close on outside click and on Escape — a dropdown that traps the user
   // is worse than no dropdown.
@@ -180,15 +139,9 @@ export default function NotificationBell() {
     setOpen((v) => !v);
   };
 
-  const markAll = async () => {
-    // Optimistic: the badge should clear the instant it's clicked.
-    setUnread(0);
-    setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    try {
-      await notificationApi.markAllRead();
-    } catch {
-      load();
-    }
+  const markAll = () => {
+    // Optimistic inside the store, so both bells clear their badge at once.
+    void markAllRead();
   };
 
   /**
@@ -212,34 +165,16 @@ export default function NotificationBell() {
   const clear = async (unreadToo) => {
     setClearing(true);
     try {
-      const result = await notificationApi.clearAll(unreadToo);
-
-      if (unreadToo || result.remaining === 0) {
-        setItems([]);
-        setUnread(0);
-        setConfirmingClearUnread(false);
-      } else {
-        // Read ones went; the unread ones are what is left. Reloading rather
-        // than filtering locally keeps the count authoritative.
-        setConfirmingClearUnread(true);
-        await load();
-      }
-    } catch {
-      await load();
+      const { remaining } = await clearAll(unreadToo);
+      setConfirmingClearUnread(!unreadToo && remaining > 0);
     } finally {
       setClearing(false);
     }
   };
 
-  const openItem = async (notification) => {
+  const openItem = (notification) => {
     setOpen(false);
-    if (notification.isRead) return;
-
-    setUnread((n) => Math.max(0, n - 1));
-    setItems((prev) =>
-      prev.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n))
-    );
-    await notificationApi.markRead(notification.id).catch(() => {});
+    void markRead(notification.id);
   };
 
   return (

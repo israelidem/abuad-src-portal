@@ -89,6 +89,74 @@ export const env = {
     /** Everything the portal uploads is namespaced under this folder. */
     folder: optional('CLOUDINARY_FOLDER', 'abuad-src-portal'),
   },
+
+  /**
+   * Whether a mail sender exists, as asserted by an operator.
+   *
+   * ## Why this is a flag rather than a detected fact
+   *
+   * The verification email is sent by Supabase Auth, not by this server. Custom
+   * SMTP is configured in the Supabase dashboard, and there is no API this
+   * backend can call to ask whether it has been. So "is there a mail sender"
+   * is genuinely undetectable from here, and pretending otherwise would mean
+   * either guessing or ignoring the question.
+   *
+   * ## Why it exists at all
+   *
+   * `app_settings.require_email_verification` is a switch in the admin UI. With
+   * it on and no sender behind it, every new account is created unconfirmed and
+   * unable to sign in — and the symptom looks like a broken signup form rather
+   * than a missing mail server. One click, in a UI built for a student union
+   * executive rather than an engineer, locks out every future registration.
+   *
+   * Requiring this flag makes enabling verification a two-step act performed by
+   * two different kinds of person: an operator configures Supabase SMTP and
+   * sets this, and only then can an admin turn the setting on. The settings
+   * endpoint returns a specific, actionable 409 otherwise.
+   *
+   * Setting this to true without actually configuring Supabase SMTP defeats the
+   * guard. That is accepted: the purpose is to stop an accidental lockout, not
+   * a determined one.
+   */
+  mail: {
+    senderReady: optional('MAIL_SENDER_READY', '').toLowerCase() === 'true',
+  },
+
+  /**
+   * Cloudflare R2 — attachment storage, Phase 1 of the migration.
+   *
+   * `optional` for the same reason Cloudinary's block is, and the reason is
+   * sharper here: this is the *incoming* provider. During the migration both
+   * exist, uploads are routed to one while reads resolve from either, and every
+   * environment that has not yet been given R2 credentials — CI, local, the
+   * running production instance — must keep booting. Making these required would
+   * refuse to start the server the moment this code merges.
+   *
+   * `accountId` and `bucket` are not secrets; they appear in the endpoint host
+   * and path of every request. `accessKeyId` is half of X-Amz-Credential and is
+   * visible in every presigned URL, by design. Only `secretAccessKey` is a
+   * credential, and it never leaves the server: the browser receives a
+   * signature scoped to one object, one method and one size, and it expires.
+   *
+   * The token should be minted with **Object Read & Write scoped to this one
+   * bucket**, not account-wide. A leaked key is then bounded to the attachments
+   * it could already reach through the API.
+   */
+  r2: {
+    accountId: optional('R2_ACCOUNT_ID'),
+    accessKeyId: optional('R2_ACCESS_KEY_ID'),
+    secretAccessKey: optional('R2_SECRET_ACCESS_KEY'),
+    bucket: optional('R2_BUCKET'),
+    /**
+     * Root prefix for every object this deployment writes.
+     *
+     * Defaults to the same value as CLOUDINARY_FOLDER on purpose: the key scheme
+     * is copied byte for byte so that ticket_attachments.storage_path needs no
+     * rewriting when objects are copied across. See the header of
+     * services/r2Service.js.
+     */
+    folder: optional('R2_FOLDER', optional('CLOUDINARY_FOLDER', 'abuad-src-portal')),
+  },
 };
 
 /**

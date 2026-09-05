@@ -623,6 +623,18 @@ model AppSettings {
   /// settings read failure cannot start rejecting registrations.
   requireMatricNumber   Boolean  @default(false) @map("require_matric_number")
 
+  /// When on, a new account must confirm its email address before it can sign
+  /// in, and signup sends a verification mail. Defaults OFF, which reproduces
+  /// today's behaviour: Supabase is asked to auto-confirm the address and no
+  /// mail is sent.
+  ///
+  /// Off by default because students here register with personal addresses and
+  /// the portal has no mail sender configured. Turning this on without one
+  /// would create accounts that can never confirm — a lockout that presents as
+  /// a broken signup form. The settings endpoint refuses to enable it while no
+  /// sender is configured, for that reason.
+  requireEmailVerification Boolean @default(false) @map("require_email_verification")
+
   /// Anonymous feedback. Turning this off applies to NEW tickets only —
   /// tickets already filed anonymously stay anonymous, because revealing
   /// an author retroactively would break the promise they filed under.

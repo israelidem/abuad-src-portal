@@ -81,37 +81,59 @@ export default function TicketDetail() {
   const [voting, setVoting] = useState(false);
 
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Comments and events are separate endpoints; fetched together so
-      // the page renders in one pass rather than three staggered ones.
-      const [{ ticket: found }, commentsResult, eventsResult] = await Promise.all([
-        ticketApi.get(id),
-        ticketApi.comments(id).catch(() => ({ comments: [] })),
-        ticketApi.timeline(id).catch(() => ({ events: [] })),
-      ]);
+  /**
+   * Loads the ticket, its comments and its timeline.
+   *
+   * `signal` is optional so the post-mutation reloads below can call `load()`
+   * bare: those are triggered by a user action on a page that is definitely
+   * still mounted, and giving them the mount effect's signal would cancel them
+   * on the next navigation for no benefit.
+   */
+  const load = useCallback(
+    async (signal) => {
+      setLoading(true);
+      try {
+        // Comments and events are separate endpoints; fetched together so
+        // the page renders in one pass rather than three staggered ones.
+        const [{ ticket: found }, commentsResult, eventsResult] = await Promise.all([
+          ticketApi.get(id, { signal }),
+          ticketApi.comments(id, { signal }).catch(() => ({ comments: [] })),
+          ticketApi.timeline(id, { signal }).catch(() => ({ events: [] })),
+        ]);
 
-      setTicket({
-        ...found,
-        comments: commentsResult.comments ?? [],
-        events: eventsResult.events ?? [],
-      });
-      setError(null);
-    } catch (err) {
-      if (err.status === 404) return navigate('/404', { replace: true });
-      if (err.status === 403) return navigate('/403', { replace: true });
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [id, navigate]);
+        setTicket({
+          ...found,
+          comments: commentsResult.comments ?? [],
+          events: eventsResult.events ?? [],
+        });
+        setError(null);
+      } catch (err) {
+        // An abort is a navigation, not a failure. Without this guard, moving
+        // between two tickets quickly sets an error on the page being left and
+        // flips `loading` off on the one being entered.
+        if (signal?.aborted || err.name === 'AbortError') return;
+        if (err.status === 404) return navigate('/404', { replace: true });
+        if (err.status === 403) return navigate('/403', { replace: true });
+        setError(err.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [id, navigate]
+  );
 
   useEffect(() => {
     // Fetch-on-mount; see the note in useTickets for why the synchronous
     // loading flag is deliberate here.
+    //
+    // Aborted on unmount and on an `id` change. This route is reached from a
+    // list, so navigating between tickets is the common case: without the
+    // abort, three requests per abandoned ticket stayed in flight and the
+    // slower of two loads could overwrite the newer ticket's state.
+    const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
+    load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   const handleVote = async () => {

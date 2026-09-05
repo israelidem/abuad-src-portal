@@ -31,6 +31,7 @@ import { validateBody, validateQuery } from '../middleware/validate.js';
 import { feedbackLimiter, adminWriteLimiter } from '../middleware/rateLimiter.js';
 import { recordAudit } from '../services/auditService.js';
 import { evaluateComment } from '../services/moderationService.js';
+import { isClaimableUploadPath } from '../services/cloudinaryService.js';
 import {
   createFeedbackSchema,
   updateFeedbackSchema,
@@ -80,6 +81,28 @@ router.post(
   asyncHandler(async (req, res) => {
     const { category, subject, description, screenshotPath, pageUrl, appVersion } =
       req.body;
+
+    /**
+     * The screenshot path must be one this caller was authorised to write.
+     *
+     * Same reasoning as the attachment check in POST /api/tickets: the
+     * validator confirms the shape and nothing else, and the value reaches the
+     * server by way of the browser reading Cloudinary's upload response, so it
+     * is attacker-controlled. `kind: 'feedback'` restricts it to the feedback
+     * subfolder specifically — a signature issued for a ticket attachment must
+     * not be redeemable here, because the two have different audiences: a
+     * ticket image can be visible to other students, a feedback screenshot is
+     * only ever read by staff.
+     *
+     * See isClaimableUploadPath in services/cloudinaryService.js.
+     */
+    if (screenshotPath && !isClaimableUploadPath(screenshotPath, {
+      ownerId: req.user.id,
+      kind: 'feedback',
+    })) {
+      req.log.warn('upload.path_rejected', { path: screenshotPath, reason: 'not_claimable' });
+      throw new ApiError(400, 'That screenshot reference is not valid.');
+    }
 
     /**
      * Daily cap, counted in the database rather than in memory.

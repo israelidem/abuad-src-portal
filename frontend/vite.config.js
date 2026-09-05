@@ -19,9 +19,9 @@ export default defineConfig({
          * so a one-line change to a component invalidates React, the router and
          * Supabase's client along with it — every deploy became a full
          * re-download for every returning user, despite `/assets/*` being served
-         * `immutable` by Vercel.
+         * `immutable`.
          *
-         * The three groups are chosen by how often they change and who needs
+         * The two groups are chosen by how often they change and who needs
          * them, not by size alone:
          *
          *   `react`     React and the router. Changes only on a dependency
@@ -33,21 +33,43 @@ export default defineConfig({
          *               client reads the session from it), and versioned
          *               independently of our code.
          *
-         *   `charts`    Recharts, ~400 kB. Only the admin analytics page imports
-         *               it. Naming it here does not *add* a download for anyone —
-         *               that page is already lazy — but it stops the chart code
-         *               being duplicated into any other lazy chunk that happens
-         *               to touch it, and keeps it out of the shared vendor chunk
-         *               a student does download.
+         * Everything else is left to Rollup/Rolldown, which already splits per
+         * lazy route. Over-specifying here fights the automatic splitting
+         * rather than helping it — see the note on `charts` below for what that
+         * cost.
          *
-         * Everything else is left to Rollup, which already splits per lazy route.
-         * Over-specifying here would fight the automatic splitting rather than
-         * help it.
+         * WHY `charts` IS NO LONGER A NAMED CHUNK
+         * ------------------------------------------------------------
+         * Recharts (~409 kB raw, ~116 kB gzipped) used to be named here, on the
+         * stated reasoning that "naming it does not *add* a download for anyone
+         * — that page is already lazy". Measured against the built output, that
+         * was wrong.
+         *
+         * Naming a manual chunk promotes it into the entry's preload set, and
+         * `dist/index.html` emitted:
+         *
+         *   <link rel="modulepreload" href="/assets/charts-*.js">
+         *
+         * `modulepreload` is a high-priority fetch on the critical path. So
+         * every visitor — including a signed-out student on the home page, who
+         * cannot reach /admin/analytics at all — downloaded ~116 kB gzipped of
+         * charting code they never execute. On a mid-range phone over Nigerian
+         * mobile data that is the single largest avoidable item in the first
+         * paint.
+         *
+         * Left unnamed, recharts lands inside the `Analytics` lazy chunk, which
+         * is fetched only when a staff member opens that route. The
+         * de-duplication argument for naming it does not apply: `Analytics.jsx`
+         * is the only module in the codebase that imports recharts, so there is
+         * no second lazy chunk for it to be copied into.
+         *
+         * If a second page ever charts something, re-introducing the group is
+         * correct — but check `dist/index.html` afterwards and confirm no
+         * modulepreload appears for it.
          */
         manualChunks: (id) => {
           if (!id.includes('node_modules')) return undefined;
 
-          if (id.includes('recharts') || id.includes('d3-')) return 'charts';
           if (id.includes('@supabase')) return 'supabase';
           if (
             id.includes('/react/') ||

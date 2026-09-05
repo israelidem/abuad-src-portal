@@ -20,6 +20,7 @@ import {
 } from '../middleware/rateLimiter.js';
 
 import { validateBody, validateQuery, validateParams } from '../middleware/validate.js';
+import { cacheFor } from '../middleware/httpCache.js';
 import { notify } from '../services/pushService.js';
 import { recordAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
@@ -43,6 +44,7 @@ import {
   createRatingSchema,
   reopenTicketSchema,
 } from '../validators/ticketSchemas.js';
+import { isClaimableUploadPath } from '../services/cloudinaryService.js';
 import {
   calculateDueDate,
   assertValidTransition,
@@ -142,10 +144,28 @@ router.get(
  * GET /api/tickets/stats
  * Counts for the dashboard. Defined before /:id so "stats" isn't
  * captured as a ticket ID.
+ *
+ * CACHING
+ * This is the most expensive read in the portal per request: five whole-table
+ * aggregates (three groupBy plus two count) with no pagination to bound them,
+ * and it runs on both the home page and the dashboard — the two pages a
+ * traffic spike lands on first. Modelled at 10,000 students that is on the
+ * order of 32,000 aggregate scans a day.
+ *
+ * 30 seconds of staleness on a set of summary tiles is not something a student
+ * can perceive, and `stale-while-revalidate` means the tiles paint instantly on
+ * a back-navigation while the refresh happens behind them.
+ *
+ * `private`, not `public`, and therefore never edge-cached: the counts are
+ * computed from `buildWhere(..., viewer)`, so a staff member sees private and
+ * anonymous submissions in these totals and a student does not. `cacheFor` adds
+ * `Vary: Authorization` for exactly this case — two accounts sharing one
+ * browser profile must not share one cached response.
  */
 router.get(
   '/stats',
   optionalAuth,
+  cacheFor(30, { staleSeconds: 120 }),
   asyncHandler(async (req, res) => {
     const viewer = req.user ?? null;
     // Mirrors the list endpoint's filters so the counts describe the list
@@ -234,6 +254,42 @@ router.post(
         400,
         `You can attach at most ${maxAttachmentsPerTicket} file${maxAttachmentsPerTicket === 1 ? '' : 's'}.`
       );
+    }
+
+    /**
+     * Every attachment path must be one this caller was actually authorised to
+     * write.
+     *
+     * The validator checks `storagePath` is a string of sane length and nothing
+     * more, and the browser obtains the value by reading Cloudinary's upload
+     * response — so a hostile client can send any string at all. Without this
+     * check the caller can attach an object belonging to someone else, point a
+     * row anywhere in the storage account, or pin another user's un-attached
+     * upload in place so their own cleanup call starts failing with a 409.
+     *
+     * See isClaimableUploadPath in services/cloudinaryService.js for the rule
+     * and for why this becomes a confidentiality bug rather than a nuisance
+     * once storage moves to a private bucket.
+     *
+     * `thumbPath` is validated on the same terms. Nothing writes it today, but
+     * the column and the validator both accept it, and an unchecked second path
+     * field is the same bug waiting for its first caller.
+     */
+    for (const attachment of attachments ?? []) {
+      const paths = [attachment.storagePath, attachment.thumbPath].filter(Boolean);
+
+      for (const path of paths) {
+        if (!isClaimableUploadPath(path, { ownerId: req.user.id, kind: 'ticket' })) {
+          req.log.warn('upload.path_rejected', {
+            // The path itself is logged: it is not a secret, and knowing what
+            // was attempted is the point of the record. The caller is already
+            // identified by the request context.
+            path,
+            reason: 'not_claimable',
+          });
+          throw new ApiError(400, 'One of those attachments is not valid.');
+        }
+      }
     }
 
     if (data.departmentId) {

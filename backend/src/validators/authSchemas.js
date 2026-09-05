@@ -87,6 +87,19 @@ export const checkEmailSchema = z.object({
   email: z.string().trim().toLowerCase().email('Please enter a valid email address.'),
 });
 
+/**
+ * POST /api/auth/resend-verification.
+ *
+ * Same shape as checkEmailSchema and deliberately a separate export rather than
+ * a reuse: the two endpoints have different abuse profiles — one reveals domain
+ * policy, the other sends mail — so if either ever needs a field the other must
+ * not accept, sharing one schema would be the thing that made it awkward to
+ * notice.
+ */
+export const resendVerificationSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address.'),
+});
+
 export const appSettingsSchema = z.object({
   restrictSignupDomains: z.boolean(),
   allowedDomains: z.array(

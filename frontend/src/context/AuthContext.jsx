@@ -14,6 +14,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { supabase } from '../lib/supabase.js';
 import { authApi } from '../lib/api.js';
 import { isStaffRole, isAdminRole, isSuperAdminRole, isDevRole, hasDevAccess } from '../lib/roles.js';
+import { resetNotifications } from '../hooks/useNotifications.js';
 
 const AuthContext = createContext(null);
 
@@ -84,6 +85,11 @@ export function AuthProvider({ children }) {
       if (!newSession?.user) {
         activeUserId.current = null;
         commitProfile(null);
+        // Covers the paths signOut() does not: a sign-out in another tab, a
+        // refresh token that finally expired, and an account deleted server
+        // side. Each leaves a populated notification snapshot behind unless
+        // it is cleared here.
+        resetNotifications();
         setLoading(false);
         return;
       }
@@ -95,6 +101,12 @@ export function AuthProvider({ children }) {
       // time SIGNED_IN arrives we have it. Re-fetching would flip `loading`
       // back on and flash a spinner over the page we just navigated to.
       if (profileRef.current && activeUserId.current === newSession.user.id) return;
+
+      // A different account is now signed in on this tab. The previous
+      // account's notifications are still in the shared snapshot.
+      if (activeUserId.current && activeUserId.current !== newSession.user.id) {
+        resetNotifications();
+      }
 
       setLoading(true);
       await loadProfile(newSession.user.id);
@@ -173,6 +185,17 @@ export function AuthProvider({ children }) {
 
   const signOut = async () => {
     activeUserId.current = null;
+    /*
+     * Cleared before the sign-out completes, not after.
+     *
+     * The notification snapshot is module state shared by every mounted bell,
+     * so it survives a route change by design. It must not survive a session:
+     * on a shared machine the next person to sign in would otherwise see the
+     * previous student's notification titles until the first poll returned.
+     * Doing it first means there is no window in which a stale snapshot is
+     * paired with a new session.
+     */
+    resetNotifications();
     await supabase.auth.signOut();
     commitProfile(null);
     setSession(null);

@@ -1,0 +1,107 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  "name": "abuad-src-web",
+  "compatibility_date": "2026-09-01",
+
+  // ---------------------------------------------------------------------------
+  // Static assets, not Pages.
+  //
+  // Cloudflare's current guidance is Workers with static assets rather than
+  // Pages for new projects, and for this portal there are two concrete reasons
+  // beyond following advice:
+  //
+  //   1. Requests that resolve to a static asset are free and unlimited, and
+  //      there is no storage charge. This whole frontend therefore costs nothing
+  //      to serve at any traffic level, which is the single largest line item
+  //      removed from the hosting bill.
+  //
+  //   2. Phase 10 puts the API on Workers. Having the frontend on the same
+  //      product means one deploy tool, one observability surface and one place
+  //      secrets live — which is the consolidation this migration is for. Pages
+  //      would keep two.
+  //
+  // There is no `main` entry: this Worker serves assets only. Nothing is
+  // server-rendered, so no request ever needs to invoke a script, and none does.
+  // That is deliberate — adding a Worker script here would turn free asset
+  // requests into billed invocations for no functional gain.
+  // ---------------------------------------------------------------------------
+  "assets": {
+    "directory": "./dist",
+
+    // The SPA fallback. React Router owns every path, so a request for
+    // /tickets/abc must return index.html rather than 404 — the equivalent of
+    // the `rewrites` block in vercel.json.
+    //
+    // "single-page-application" serves index.html with a 200 for any path that
+    // does not match a file. The alternative, "404-page", would return the
+    // status a crawler treats as "this route does not exist" for every deep
+    // link in the app.
+    //
+    // Note this also means a genuinely wrong URL renders the app's own 404 route
+    // with an HTTP 200. That is inherent to a client-routed SPA and is what
+    // Vercel does today, so it is not a behaviour change.
+    "not_found_handling": "single-page-application"
+  },
+
+  // ---------------------------------------------------------------------------
+  // Observability.
+  //
+  // On, at a low sample rate. With no Worker script there is very little to
+  // observe here, but leaving it on means a misrouted request or an unexpected
+  // invocation is visible rather than silent — and this is the deployment that
+  // replaces a platform where the only signal was Vercel's dashboard.
+  // ---------------------------------------------------------------------------
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1
+  },
+
+  // ---------------------------------------------------------------------------
+  // Environments.
+  //
+  // Staging is a separate Worker with its own hostname, so a preview can never
+  // be mistaken for production and never shares a cache with it.
+  //
+  // Neither environment declares any binding or secret. The frontend has none:
+  // every value it needs is baked into the bundle at build time by Vite, and all
+  // of them are public by construction (see frontend/.env.example). This is the
+  // reason the frontend migration is low-risk — there is nothing here to leak.
+  //
+  // The build itself is environment-specific and happens BEFORE wrangler runs:
+  //
+  //   staging:     VITE_API_URL=https://api-staging.<domain> npm run build
+  //   production:  VITE_API_URL=https://api.<domain>         npm run build
+  //
+  // `npm run build` also regenerates dist/_headers with a CSP whose connect-src
+  // names that exact API origin, read back out of the built HTML. So a staging
+  // build cannot accidentally ship a policy that allows the production API.
+  // ---------------------------------------------------------------------------
+  "env": {
+    "staging": {
+      "name": "abuad-src-web-staging",
+      "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application"
+      },
+      "observability": {
+        "enabled": true,
+        // Full sampling in staging: the traffic is negligible and the point of
+        // the environment is to see what happens.
+        "head_sampling_rate": 1
+      }
+    },
+
+    "production": {
+      "name": "abuad-src-web",
+      "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application"
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 0.1
+      }
+    }
+  }
+}

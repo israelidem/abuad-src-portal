@@ -8,11 +8,12 @@
  * using a personal address finds out before filling in the whole form.
  */
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle, Info, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { authApi, adminApi } from '../lib/api.js';
+import { authApi } from '../lib/api.js';
+import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import { Spinner } from '../components/Spinner.jsx';
 import Logo from '../components/Logo.jsx';
 
@@ -80,23 +81,17 @@ export default function Signup() {
    * which rejects a closed signup regardless of what this says. If the
    * check fails we assume open and let the API deliver the bad news,
    * rather than blocking a legitimate student over a failed request.
+   *
+   * Read through usePortalSettings rather than fetched here. This page used to
+   * call adminApi.maintenance() directly, which re-added the third request for
+   * one unchanging payload that the hook exists to eliminate — the shell needs
+   * it for the maintenance banner and the report form needs it for the
+   * attachment cap. The hook resolves all three from one call and fails open to
+   * the same permissive defaults this page already assumed.
    */
-  const [signupOpen, setSignupOpen] = useState(null);
-  const [closedMessage, setClosedMessage] = useState('');
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    adminApi
-      .maintenance({ signal: controller.signal })
-      .then(({ allowStudentSignups, signupClosedMessage }) => {
-        setSignupOpen(allowStudentSignups ?? true);
-        setClosedMessage(signupClosedMessage ?? '');
-      })
-      .catch(() => setSignupOpen(true));
-
-    return () => controller.abort();
-  }, []);
+  const { settings: portalSettings, loading: settingsLoading } = usePortalSettings();
+  const signupOpen = settingsLoading ? null : portalSettings.allowStudentSignups;
+  const closedMessage = portalSettings.signupClosedMessage ?? '';
 
   const update = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));

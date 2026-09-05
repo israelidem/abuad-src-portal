@@ -21,10 +21,17 @@ export default function Dashboard() {
   const { tickets, loading, applyVote } = useTickets(params);
 
   useEffect(() => {
+    // Aborted on unmount: see the note in Home.jsx. Same endpoint, same cost.
+    const controller = new AbortController();
+
     ticketApi
-      .stats({ params: { mine: true } })
+      .stats({ params: { mine: true }, signal: controller.signal })
       .then(setStats)
-      .catch(() => setStats(null));
+      .catch(() => {
+        if (!controller.signal.aborted) setStats(null);
+      });
+
+    return () => controller.abort();
   }, []);
 
   const firstName = profile?.fullName?.split(' ')[0] ?? 'there';

@@ -14,6 +14,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { requireAuth, requireStaff, optionalAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { cacheFor } from '../middleware/httpCache.js';
 import { notifyMany } from '../services/pushService.js';
 import { logger } from '../lib/logger.js';
 import { isStaffRole } from '../config/roles.js';
@@ -103,10 +104,28 @@ const serialisePoll = (poll, myVote) => ({
 // Announcements
 // ------------------------------------------------------------
 
-/** GET /api/announcements — published only, unless staff ask for drafts. */
+/**
+ * GET /api/announcements — published only, unless staff ask for drafts.
+ *
+ * CACHING
+ * Announcements change a handful of times a month and this endpoint is loaded
+ * on every visit to /announcements, which is one of the two pages a
+ * campus-wide incident drives traffic to. Each call costs the announcement
+ * page plus its polls plus their options plus a per-user vote lookup.
+ *
+ * 60 seconds, `private`, so it is never shared at the edge. The response body
+ * genuinely differs per caller in two ways: staff can request drafts
+ * (`?includeDrafts=true`), and every option carries `myVoteOptionId` for the
+ * signed-in user. `cacheFor` sets `Vary: Authorization` accordingly.
+ *
+ * A caller who has just voted or just published does not wait for the window:
+ * both of those endpoints return the updated poll or announcement in their own
+ * response, and the frontend uses that rather than refetching.
+ */
 router.get(
   '/',
   optionalAuth,
+  cacheFor(60, { staleSeconds: 300 }),
   asyncHandler(async (req, res) => {
     // Was an inline role array, which is how DEV would have been missed
     // here while working everywhere else. config/roles.js is the one list.

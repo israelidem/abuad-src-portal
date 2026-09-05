@@ -55,6 +55,10 @@ export const SETTINGS_FALLBACK = Object.freeze({
   allowAnonymousTickets: true,
   requireMatricNumber: true,
   maxAttachmentsPerTicket: 5,
+  // Only rendered when allowStudentSignups is false, so an empty default is
+  // correct rather than merely harmless: the signup page falls back to its own
+  // wording when this is blank.
+  signupClosedMessage: '',
 });
 
 /** The in-flight or completed request. One per page load. */
