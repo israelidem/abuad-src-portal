@@ -148,9 +148,19 @@ export default function Feedback() {
 
     try {
       if (screenshot) {
-        // Screenshots of a portal bug are not sensitive in the way an
-        // anonymous ticket is, so this uses the normal per-user folder.
-        const result = await uploadAttachment(screenshot, user.id);
+        /*
+         * Screenshots of a portal bug are not sensitive in the way an anonymous
+         * ticket is, so this uses the normal per-user folder.
+         *
+         * `kind: 'feedback'` matters and was previously missing: the uploader
+         * hardcoded `kind: 'ticket'`, so a feedback screenshot was authorised into
+         * the tickets namespace. The server now validates the path against the
+         * kind it was issued for — a ticket image can be visible to other
+         * students, a feedback screenshot is only ever read by staff — so a
+         * ticket-scoped key is refused here. No stored object is affected,
+         * because uploads have been returning 503 and nothing was ever written.
+         */
+        const result = await uploadAttachment(screenshot, user.id, { kind: 'feedback' });
         uploadedPath = result.storagePath;
       }
 

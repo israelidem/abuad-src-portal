@@ -20,10 +20,12 @@
  */
 
 import express from 'express';
+import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { uploadLimiter } from '../middleware/rateLimiter.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { validateBody } from '../middleware/validate.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
   buildUploadSignature,
@@ -31,12 +33,216 @@ import {
   isClaimableUploadPath,
   deleteImage,
 } from '../services/cloudinaryService.js';
+import {
+  isR2Configured,
+  buildUploadAuthorisation,
+  confirmUpload,
+  deleteObject,
+  MAX_FILE_BYTES,
+} from '../services/r2Service.js';
 import { prisma } from '../lib/prisma.js';
 
 const router = express.Router();
 
+/* ------------------------------------------------------------------ */
+/* R2 — the current storage provider                                  */
+/* ------------------------------------------------------------------ */
+
+const authoriseSchema = z.object({
+  kind: z.enum(['ticket', 'feedback']).default('ticket'),
+  anonymous: z.boolean().default(false),
+  /**
+   * The exact byte count, signed into the authorisation.
+   *
+   * Required, and that is the point: it is what replaces Cloudinary's server-side
+   * `max_bytes`. R2 refuses a body of any other length, so the size stops being a
+   * client-side suggestion. The client always knows it — it has the File.
+   */
+  sizeBytes: z.number().int().positive().max(MAX_FILE_BYTES, 'That file is too large.'),
+});
+
+/**
+ * POST /api/uploads/authorise
+ *
+ * Issues a presigned PUT for exactly one object of exactly one size.
+ *
+ * ## Why the bytes still do not pass through here
+ *
+ * The measured reasoning in cloudinaryService.js:4-24 has not changed: proxying
+ * 5 MB bodies through a 512 MB single instance is ~100 MB of heap at 20 concurrent
+ * uploads and holds a connection for the length of a mobile upstream transfer.
+ * A Worker has its own version — a 128 MB limit and a request-duration budget.
+ *
+ * Note the asymmetry with the delivery route in attachmentRoutes.js, which *does*
+ * proxy. Uploads need no authorisation decision beyond "may this account upload at
+ * all", so a signature is sufficient and the bytes can go direct. Downloads need a
+ * decision about one specific object, which only this server can make.
+ */
+router.post(
+  '/authorise',
+  requireAuth,
+  uploadLimiter,
+  validateBody(authoriseSchema),
+  asyncHandler(async (req, res) => {
+    if (!isR2Configured()) {
+      /*
+       * 503, not 500: a deployment configuration gap rather than a bug, and the
+       * distinction tells whoever is on call what to do about it.
+       *
+       * This is exactly the state Cloudinary was left in — credentials never set,
+       * so uploads were silently disabled for months. The message is deliberately
+       * the same one students already see, so configuring R2 changes behaviour
+       * without changing the failure text they might have learned to expect.
+       */
+      throw new ApiError(
+        503,
+        'Attachment uploads are temporarily unavailable. Please submit without an image.'
+      );
+    }
+
+    const { kind, anonymous, sizeBytes } = req.body;
+
+    /*
+     * `anonymous` is honoured but never trusted as an identity claim.
+     *
+     * It decides only whether the caller's id appears in the object key. Asking
+     * for an anonymous path gets one, and that cannot impersonate anyone because
+     * the resulting prefix is random rather than another user's. The inverse —
+     * letting the client send an ownerId — would be a real vulnerability, which
+     * is why this reads req.user.id and never a body field.
+     */
+    const authorisation = buildUploadAuthorisation({
+      kind,
+      ownerId: anonymous === true ? null : req.user.id,
+      sizeBytes,
+    });
+
+    // Logged without the URL. It is short-lived and scoped, but it is still a
+    // credential, and logs are the wrong place for one.
+    req.log.info('upload.authorised', {
+      kind,
+      anonymous: anonymous === true,
+      sizeBytes,
+      key: authorisation.key,
+    });
+
+    res.json({
+      uploadUrl: authorisation.uploadUrl,
+      requiredHeaders: authorisation.requiredHeaders,
+      key: authorisation.key,
+      expiresAt: authorisation.expiresAt,
+      maxBytes: authorisation.maxBytes,
+    });
+  })
+);
+
+const confirmSchema = z.object({
+  key: z.string().min(1).max(500),
+  kind: z.enum(['ticket', 'feedback']).default('ticket'),
+});
+
+/**
+ * POST /api/uploads/confirm
+ *
+ * Validates what the client actually uploaded, and deletes it if it lied.
+ *
+ * ## Why this endpoint has to exist
+ *
+ * Cloudinary made it unnecessary. It decoded every upload as a condition of
+ * accepting it, so a reported public_id could be trusted to be an image of an
+ * allowed format and size. R2 stores bytes. Without this step `storagePath` names
+ * an object of unknown content — and the frontend hands that name straight to
+ * POST /api/tickets.
+ *
+ * Two checks, in this order and for this reason: a HEAD first, so a 400 MB object
+ * is rejected without downloading any of it, then a ranged GET of the first 32
+ * bytes, because the magic bytes are all that is needed and fetching the rest
+ * would reintroduce the bandwidth cost direct upload exists to avoid.
+ *
+ * A rejected object is deleted immediately rather than left for the orphan sweep:
+ * it is known-bad now, and a weekly sweep would leave it readable for up to a week
+ * by anyone holding the key.
+ */
+router.post(
+  '/confirm',
+  requireAuth,
+  uploadLimiter,
+  validateBody(confirmSchema),
+  asyncHandler(async (req, res) => {
+    if (!isR2Configured()) {
+      throw new ApiError(503, 'Attachment uploads are temporarily unavailable.');
+    }
+
+    const { key, kind } = req.body;
+
+    /*
+     * Ownership before content.
+     *
+     * The client could confirm any key, including one belonging to another
+     * student, and a successful confirm is what makes a key usable in a ticket
+     * submission. This is the same guard the create endpoints apply — see
+     * isClaimableUploadPath — applied at the earliest point it can be, so a
+     * hostile key never reaches the network calls below.
+     */
+    if (!isClaimableUploadPath(key, { ownerId: req.user.id, kind })) {
+      req.log.warn('upload.confirm_rejected', { key, reason: 'not_claimable' });
+      throw new ApiError(400, 'That upload reference is not valid.');
+    }
+
+    const result = await confirmUpload(key);
+
+    if (!result.ok) {
+      const messages = {
+        not_found: 'That upload could not be found. Please try again.',
+        empty: 'That file appears to be empty.',
+        too_large: `Attachments must be under ${Math.floor(MAX_FILE_BYTES / (1024 * 1024))}MB.`,
+        not_an_image: 'That file is not a supported image.',
+        invalid_key: 'That upload reference is not valid.',
+        unreachable: 'Storage is temporarily unreachable. Please try again.',
+      };
+
+      // 503 for an outage, 400 for a bad file. The client retries one and not the
+      // other, and conflating them makes a transient failure look permanent.
+      throw new ApiError(
+        result.reason === 'unreachable' ? 503 : 400,
+        messages[result.reason] ?? 'That upload could not be accepted.'
+      );
+    }
+
+    req.log.info('upload.confirmed', {
+      key,
+      mimeType: result.mimeType,
+      sizeBytes: result.sizeBytes,
+    });
+
+    /*
+     * The shape the frontend persists into ticket_attachments. `storagePath` keeps
+     * its name because the column does, and because the key scheme is unchanged
+     * from Cloudinary's — no column rewrite is part of this migration.
+     */
+    res.json({
+      storagePath: key,
+      mimeType: result.mimeType,
+      sizeBytes: result.sizeBytes,
+    });
+  })
+);
+
+/* ------------------------------------------------------------------ */
+/* Cloudinary — superseded, retained until cleanup                    */
+/* ------------------------------------------------------------------ */
+
 /**
  * POST /api/uploads/signature
+ *
+ * SUPERSEDED by POST /api/uploads/authorise.
+ *
+ * Retained deliberately rather than deleted. It has been answering 503 in
+ * production since Cloudinary was introduced without credentials, which means the
+ * Cloudinary account holds no objects and this endpoint has never successfully
+ * issued a signature there. That 503 is the *recorded contract*
+ * (artifacts/contract-*.json), so removing the endpoint later is a visible,
+ * deliberate diff rather than an unexplained 404 for any client still calling it.
  *
  * Body: { kind?: 'ticket' | 'feedback', anonymous?: boolean }
  */
@@ -172,13 +378,32 @@ router.delete(
       throw new ApiError(409, 'This image is attached to a ticket and cannot be removed here.');
     }
 
-    const deleted = await deleteImage(publicId);
+    /*
+     * Deleted from whichever provider is configured.
+     *
+     * R2 first, because it is the current write path and therefore where a
+     * just-uploaded, not-yet-attached object lives. Cloudinary is only reached on
+     * a deployment that somehow has Cloudinary configured and R2 not — a
+     * combination that does not exist in production and is kept purely so this
+     * endpoint does not become a no-op on an older environment.
+     *
+     * The key schemes are identical, so no branching on the path is needed: the
+     * same string is a valid key in both.
+     */
+    const deleted = isR2Configured()
+      ? await deleteObject(publicId)
+      : await deleteImage(publicId);
 
-    req.log.info('upload.deleted', { publicId, deleted, anonymous: isAnonPath && !ownsPath });
+    req.log.info('upload.deleted', {
+      publicId,
+      deleted,
+      provider: isR2Configured() ? 'r2' : 'cloudinary',
+      anonymous: isAnonPath && !ownsPath,
+    });
 
-    // 200 even when Cloudinary reported a failure. The caller is a
-    // best-effort cleanup path that cannot act on the difference, and the
-    // orphan is logged above for a later sweep.
+    // 200 even when the provider reported a failure. The caller is a best-effort
+    // cleanup path that cannot act on the difference, and the orphan is logged
+    // above for a later sweep.
     res.json({ deleted });
   })
 );

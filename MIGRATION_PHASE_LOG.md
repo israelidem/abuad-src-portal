@@ -11,28 +11,31 @@ phase. Appended to as phases complete; nothing here is removed.
 | Phase | Scope | Status |
 |---|---|---|
 | **0** | Safety, baseline, inventory tooling | **Code complete. Execution blocked on credentials.** |
-| **0A** | Confirmed audit-finding remediation | **Complete.** 0A.3 (email) resolved by a settings switch rather than by SMTP. |
+| **0A** | Confirmed audit-finding remediation | **Complete.** |
 | **0B** | Security hardening | **Complete, plus one new vulnerability found and fixed.** |
-| **1** | R2 storage migration | **Storage layer implemented and tested. Not wired into any route.** Scope reduced — see the operator answers below. |
+| **1** | R2 storage migration | **Wired.** Upload, confirm, delivery and delete are live behind `isR2Configured()`. Configuring R2 fixes the broken-upload bug. |
 | **2** | Frontend to Cloudflare | **Deploy config complete and validated.** DNS cutover blocked on account access. |
-| **3** | Backend preparation | **3.0 app seam, 3.1 inventory (+ runtime cross-check) and 3.2 contract harness complete.** 3.3 ORM upgrade outstanding. |
-| 4-11 | Connectivity, auth, roles, rate limiting, caching, jobs, Workers, observability | Not started. |
+| **3** | Backend preparation | **3.0 app seam, 3.1 inventory (+ runtime cross-check), 3.2 contract harness complete.** 3.3 ORM upgrade outstanding. |
+| **4** | Supabase connectivity / Hyperdrive | **Not evaluated.** Requires a Cloudflare account; see the note below rather than a fabricated verdict. |
+| **5** | Supabase Auth + Workers | **Local JWKS verification implemented, defaulting to shadow mode.** |
+| **6** | Role and permission hardening | **Complete.** Structural guard tests over the whole router stack; finding M7 fixed. |
+| **7** | Rate limiting and abuse protection | **Not started.** |
+| 8-11 | Caching, background jobs, Workers migration, observability | Not started. |
 
 ## Verification at the end of the latest session
 
 | Check | Result |
 |---|---|
-| `npm --prefix backend test` | **576 pass, 0 fail** (was 436 at branch point, +140) |
-| `npm --prefix frontend test` | **52 pass, 0 fail** (was 40, +12) |
-| `npm --prefix frontend run lint` | **exit 0**, no findings |
+| `npm --prefix backend test` | **619 pass, 0 fail** (was 436 at branch point, +183) |
+| `npm --prefix frontend test` | **52 pass, 0 fail** |
+| `npm --prefix frontend run lint` | **exit 0** |
 | `npm --prefix frontend run build` | **exit 0**, `dist/_headers` generated |
-| `npm run check:secrets` | **PASS** — no secret in a committed Cloudflare config |
-| `npm --prefix backend run inventory:check` | **132 endpoints, no unexplained drift** (131 baseline + 1 ledgered) |
-| `npm --prefix backend run inventory:verify` | **132 from source = 132 from the router stack, exact match** |
-| `npm --prefix backend run contract:coverage` | **0 unexplained gaps, 100% accounted for** |
+| `npm run check:secrets` | **PASS** |
+| `npm --prefix backend run inventory:check` | **135 endpoints, no unexplained drift** (131 baseline + 4 ledgered) |
+| `npm --prefix backend run inventory:verify` | **135 from source = 135 from the router stack** |
+| `npm --prefix backend run contract:coverage` | **0 unexplained gaps** |
 | `node --check` on every modified backend file | **pass** |
 | App imports without binding a port | **0 listening handles** |
-| SQL splitter dry run, migrations 14 and 15 | **10 and 12 statements, no dangling `$tag$`** |
 
 Nothing in any session touched production, deleted infrastructure, or ran against
 the production database.
@@ -1623,6 +1626,307 @@ surprise.
 | `render.yaml` | `CLOUDINARY_*`, `R2_*` declared |
 | `package.json` | `check:secrets`; `test` runs both suites; `verify` gains the secret guard |
 | `.gitignore` | `backend/backups/`, `backend/artifacts/`, `.dev.vars*`, `.wrangler/`, `firebase-debug.log` |
+
+## Added in the Phase 1/5/6 round
+
+| File | Purpose |
+|---|---|
+| `backend/src/routes/attachmentRoutes.js` | authorised delivery from the private bucket |
+| `backend/src/lib/supabaseJwt.js` | local access-token verification |
+| `backend/tests/supabaseJwt.test.mjs` | 31 tests, including every classic JWT attack |
+| `backend/tests/routeGuards.test.mjs` | 12 structural guard assertions over the router stack |
+
+| Modified | Change |
+|---|---|
+| `backend/src/routes/uploadRoutes.js` | `authorise` + `confirm`; DELETE is provider-aware |
+| `backend/src/routes/departmentRoutes.js` | `adminWriteLimiter` on the three unlimited writes (M7) |
+| `backend/src/middleware/auth.js` | local/shadow verification; derived JWKS URL and issuer |
+| `backend/src/middleware/rateLimiter.js` | limiters carry their configured name |
+| `backend/src/config/env.js` | `supabase.jwtMode`, `supabase.jwtSecret` |
+| `backend/src/app.js` | `/api/attachments` mounted |
+| `backend/scripts/api-inventory.mjs` | reads `src/app.js`; `--verify-runtime`; ledger of 4 deltas |
+| `frontend/src/lib/uploads.js` | authorise → PUT → confirm; same-origin delivery URLs |
+| `frontend/src/pages/Feedback.jsx` | passes `kind: 'feedback'` |
+| `frontend/scripts/generate-headers.mjs` | API origin added to `img-src` |
+| `render.yaml`, `backend/.env.example` | `SUPABASE_JWT_MODE`, `SUPABASE_JWT_SECRET` |
+
+---
+
+# Phase 1 (completed) — R2 wired, uploads fixed
+
+Three endpoints added and one made provider-aware. Configuring R2 is now the fix
+for the broken-upload bug.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/uploads/authorise` | presigned PUT for one object of one exact size |
+| `POST /api/uploads/confirm` | magic-byte + size validation of what was actually stored |
+| `GET /api/attachments/*` | authorised delivery from the private bucket |
+| `DELETE /api/uploads/:publicId(*)` | now deletes from R2 when configured |
+
+## Why `authorise` is a new path rather than a changed `signature`
+
+`POST /api/uploads/signature` is retained, still answering 503. Three reasons: the
+response shape genuinely differs (a presigned PUT plus required headers, not a
+Cloudinary parameter set); its 503 is a **recorded contract** in
+`artifacts/contract-*.json`, so removing it at cleanup is a visible diff rather
+than an unexplained 404; and a client that has not been redeployed keeps getting the
+error it already got instead of a new one.
+
+## The confirm step is not optional
+
+Cloudinary decoded every upload as a condition of accepting it, so the id it
+returned could be trusted to name an image of an allowed format and size. R2 stores
+bytes. Without confirmation, `storagePath` names an object of unknown content — and
+the frontend hands that name straight to `POST /api/tickets`.
+
+Order: **HEAD first**, so a 400 MB object is rejected without downloading it, then a
+**ranged GET of 32 bytes**, because the magic bytes are all that is needed. Rejected
+objects are deleted immediately rather than left for the weekly sweep: known-bad
+bytes should not stay readable for a week by anyone holding the key.
+
+An outage returns 503 and deletes nothing; a bad file returns 400. The client
+retries one and not the other, and conflating them makes a transient failure look
+permanent.
+
+## Delivery proxies, and uploads do not
+
+The asymmetry is the design, not an inconsistency.
+
+An upload needs one decision — "may this account upload at all" — which a signature
+answers, so 5 MB of body goes straight to R2 and never touches this server's heap.
+The measured reasoning at `cloudinaryService.js:4-24` still holds.
+
+A download needs a decision about **one specific object**: may this viewer see the
+attachment on that ticket? Only this server can answer, because it depends on the
+ticket's visibility, the viewer's role and whether it is flagged. A presigned GET
+handed to the browser bypasses all of it — which is what a public Cloudinary URL
+always did.
+
+Three things this route does that a public bucket cannot:
+
+1. **Authorise**, by delegating to `canViewTicket` — the same function the rest of
+   the app uses, so delivery cannot drift from ticket visibility. Feedback
+   screenshots are admin-only, always.
+2. **Refuse to distinguish "no such object" from "not yours".** Both are 404.
+   Distinguishing them confirms the existence of an attachment on a private ticket
+   to someone not entitled to know — the same reasoning behind the uniform 404 on
+   `/api/tickets/track/:ticketNumber`.
+3. **Cache correctly.** `private, max-age=31536000, immutable` — safe because keys
+   are UUIDs so bytes at a key never change, and `private` because the response is
+   authorised per viewer.
+
+**Honest gap:** the route does not strip EXIF from the image *bytes*. Cloudinary did
+that at upload with `fl_strip_profile`; here it needs the Cloudflare Images binding,
+which is Phase 10. Until then the privacy property rests on the bucket being private
+and this route being the only way in — which is why `buildDeliveryPath` never
+returns an R2 URL. Recorded rather than left implicit.
+
+## A latent bug this surfaced
+
+`Feedback.jsx` called `uploadAttachment(screenshot, user.id)` and the uploader
+hardcoded `kind: 'ticket'`, so a feedback screenshot was authorised into the
+**tickets** namespace. The Phase 0B validation added earlier would have rejected it
+at `POST /api/feedback`, which checks the path against `kind: 'feedback'` — a ticket
+image can be visible to other students, a feedback screenshot is only ever read by
+staff. Fixed by passing `kind: 'feedback'`. No stored object is affected, because
+uploads have been returning 503 and nothing was ever written.
+
+## CSP updated
+
+The API origin is now an `img-src` as well as a `connect-src`, because attachments
+are served from `/api/attachments/<key>` rather than a bucket URL.
+`generate-headers.mjs` adds it automatically from the built HTML's preconnect hints,
+so staging and production each get their own.
+
+---
+
+# Phase 5 — local access-token verification
+
+`backend/src/lib/supabaseJwt.js`, **31 tests**. The largest latency win in the
+migration, and the most dangerous code in it.
+
+## What it replaces
+
+`resolveSession` calls `supabaseAdmin.auth.getUser(token)` on every cache miss — a
+**measured ~200 ms from Lagos** (`authCache.js:8`). That call is the entire reason
+`authCache.js` exists: a 5,000-entry Map with a 30 s TTL whose only job is to avoid
+paying 200 ms again.
+
+A JWT is self-describing. Verified locally, the round trip is unnecessary — and so
+is the cache built to hide it. Removing that cache matters beyond latency: it is
+in-process state, and the largest single obstacle to running this API on Workers,
+where there is no process to hold it.
+
+## Shadow mode by default, and why that is the important decision
+
+`SUPABASE_JWT_MODE` is `off` / `shadow` / `local`, defaulting to **shadow**: verify
+locally *and* call `getUser()`, compare, log any disagreement, and trust
+`getUser()`.
+
+The 200 ms only actually disappears in `local`. Shadow mode costs exactly what the
+current behaviour costs and buys nothing operationally — which is the point. **A
+verifier that wrongly accepts a token is a complete authentication bypass, and it
+fails silently: every request succeeds, so nothing looks wrong.** No amount of unit
+testing substitutes for running it against real traffic while something else is
+still making the decision.
+
+Three disagreement directions are logged separately, because they mean different
+things:
+
+| Direction | Severity | Why |
+|---|---|---|
+| local accepted, remote rejected | **error** | The dangerous one — a revoked session, a rotated key, or a bug |
+| local rejected, remote accepted | warn | Safe direction: a spurious 401 rather than a bypass. Still not ready. |
+| both accepted, **different `sub`** | **error** | The worst outcome, and the one a naive boolean comparison misses entirely |
+
+## Security properties, each with a test
+
+- **`alg: none` refused.** The original JWT vulnerability is a verifier that reads
+  `alg` from the token and honours `none`. The permitted algorithms are an
+  allow-list; everything else is refused before any crypto runs.
+- **HS256 downgrade refused.** The algorithm-confusion attack re-signs a token as
+  HS256 using the *public* key as the HMAC secret. A verifier that dispatches on the
+  token's `alg` accepts it, because a public key is not secret. HS256 is not even
+  considered unless the caller has configured a symmetric secret.
+- **The key's algorithm decides, not the token's header.** A token claiming RS256
+  against an ES256 key fails rather than being reinterpreted.
+- **Claims are checked only after the signature**, never before. Rejecting on `exp`
+  from an unverified token would leak whether a forged token's other claims were
+  plausible.
+- **Issuer is verified.** Without it, a token from any other Supabase project signed
+  by a key this server happens to trust would be accepted.
+- **A JWKS outage is `transient`, not "bad token".** Reported distinctly because the
+  caller does different things — fall back to the Auth server, or reject.
+  Conflating them would sign every student out during a Supabase incident.
+- **An unknown `kid` triggers exactly one refetch**, rate-limited to once a second,
+  so a stream of forged `kid`s cannot become an outbound request amplifier.
+- **Never throws.** An exception would be indistinguishable at the call site from a
+  bug in the verifier, and the caller's decision depends on knowing which.
+
+## What it deliberately does not do
+
+**It does not decide whether the account may act.** `is_active` and `role` live in
+`profiles`, not in the token, so the profile read stays mandatory in every mode. A
+valid signature says nothing about a student deactivated thirty seconds ago, and
+treating one as authorisation would be a regression dressed as an optimisation.
+
+## Two signing schemes
+
+ES256/RS256 via the published JWKS is the recommended path and needs no secret at
+all. HS256 is supported for a project that has not rotated yet, but requires holding
+the project JWT secret — which is symmetric, so this server could then *mint* tokens
+as well as check them. `.env.example` says so, and says to remove it after rotating.
+
+Web Crypto rather than a JWT library, so the same code runs in Node and in a Worker.
+A Node-only library would have to be replaced during the port, and the replacement
+would be this file.
+
+---
+
+# Phase 6 — role and permission hardening
+
+## Structural guard tests
+
+`backend/tests/routeGuards.test.mjs`, **12 tests**, walking the real router stack.
+
+There were already tests that `requireDev` refuses a SUPER_ADMIN, and that role
+ranks derive correctly. Those check the guards *work*. Nothing checked they are
+**mounted** — and mounting is what a framework rewrite loses. The risk in Phase 10
+is not that `requireDev` stops working; it is that one route out of 135 gets ported
+without it and nothing notices, because the endpoint still returns 200 for the
+account the porter happened to test with.
+
+What is now asserted over the whole surface at once:
+
+- **Every `/api/dev` endpoint inherits `requireDev`** — the property
+  `routes/dev/index.js:64` claims in a comment, now asserted against the assembled
+  app.
+- **Authentication precedes authorisation** on every DEV endpoint, because
+  `requireDev` returns 401 without a user and 403 with the wrong role.
+- **The boundary is inherited exactly once**, not repeated per handler. If a future
+  change moves it onto individual routes, a new handler can be added without it.
+- **No unauthenticated write outside a four-entry allow-list**, each with a written
+  reason — and a test that the allow-list contains no stale entries, because a stale
+  exception is how an allow-list stops being a review artefact.
+- **No write behind `optionalAuth` alone**, which never rejects and would make a
+  write effectively public.
+- **Every privileged write has a purpose-built rate limiter**, with `apiLimiter`
+  excluded from that check because it is inherited by everything and would make the
+  assertion pass vacuously.
+- **A sanity check that the walker found 100+ routes**, so the assertions cannot
+  pass by finding nothing.
+
+## Two small production changes to make guards identifiable
+
+Both were needed for the tests and are worth having anyway:
+
+- `requireRole(...)` now returns a **named** function — `requireRole[REP,ADMIN,...]`
+  — instead of an anonymous arrow. An Express stack trace previously reported it as
+  `<anonymous>`, so a 403 from it was indistinguishable from any other middleware.
+- Rate limiters now carry their configured name (`admin.write`, `upload`), which is
+  the same string already used in the `ratelimit.exceeded` log line. Leaving the
+  function anonymous while logging the name was an inconsistency.
+
+## Finding M7 fixed
+
+`POST /api/departments`, `PATCH /api/departments/:id` and
+`DELETE /api/departments/:id` had no `adminWriteLimiter` while every other admin
+write did. Added. The generated inventory now shows all six department writes
+limited and the three reads inherited, and the structural test keeps it that way.
+
+**A correction worth recording:** the first version of that test matched on the
+*export* name (`adminWriteLimiter`) while the middleware reports its *configured*
+name (`admin.write`), so it flagged all fourteen privileged writes including the
+ones that were correctly limited. Fixed by discovering the names from the module
+rather than hardcoding them — a test that reports a false positive on every route is
+one that gets deleted.
+
+---
+
+# Phase 4 — Hyperdrive: NOT evaluated, deliberately
+
+The brief asks for a measured comparison of `Workers → Hyperdrive → Supabase`
+against `Workers → Supabase` on latency, transaction behaviour, prepared statements,
+connection limits and cold/warm behaviour, and says explicitly: *"Do not use
+Hyperdrive simply because it is available."*
+
+**That comparison cannot be run without a Cloudflare account and a deployed
+Worker.** Writing a verdict from documentation would be exactly the reasoning the
+brief prohibits, so there is no verdict here.
+
+What is already established and does not need a test:
+
+- Hyperdrive is **$0 with unlimited queries on Workers Paid**, and the free plan's
+  100,000 queries/day is 7.5x short of the modelled ~750,000/day, so Workers Paid is
+  a prerequisite either way.
+- `lib/prisma.js:62-63` already names `DATABASE_CONNECTION_LIMIT` as the switch for
+  a serverless deployment, and the pool-of-5 override is correct for Render and wrong
+  for Workers.
+- The one behaviour that **must** be tested rather than assumed is the
+  transaction-local GUC at `adminRoutes.js:489-491`: `set_config('app.dev_override',
+  'on', true)` and the subsequent `profile.update` must land on the same pinned
+  connection, or `protect_dev_accounts()` sees no override. This is risk R3 and the
+  single go/no-go item for Phase 4.
+
+Phase 4 becomes actionable the moment there is a Cloudflare account. It is not
+blocked on anything else.
+
+---
+
+# Phase 7 — rate limiting: NOT started
+
+The Durable Object counter, the WAF rule and Turnstile are designed in section 14 of
+the audit and none is implemented. The design decision that matters is already
+settled: the native Cloudflare rate-limit binding supports **only 10s or 60s
+periods**, while this app uses 5-minute, 15-minute and 1-hour windows across 11
+purpose-specific limiters — so a Durable Object is required to preserve the existing
+semantics, not merely preferred.
+
+Phase 6 did the part of Phase 7 that does not need Cloudflare: the structural test
+that every privileged write is rate limited, and the M7 fix it found.
+
+---
 
 # What must happen before Phase 1
 

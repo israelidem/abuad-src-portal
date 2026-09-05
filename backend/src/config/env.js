@@ -41,6 +41,48 @@ export const env = {
     anonKey: required('SUPABASE_ANON_KEY'),
     // Server-only. Bypasses RLS — never expose to the browser.
     serviceRoleKey: required('SUPABASE_SERVICE_ROLE_KEY'),
+
+    /**
+     * Local access-token verification.
+     *
+     * `mode` decides what `resolveSession` does with a bearer token:
+     *
+     *   off     call supabaseAdmin.auth.getUser() — the current behaviour, a
+     *           measured ~200 ms HTTPS round trip per cache miss.
+     *   shadow  verify locally AND call getUser(), compare, log any
+     *           disagreement, and trust getUser(). Costs the same as `off` and
+     *           proves the verifier against real production traffic.
+     *   local   verify locally only. getUser() is not called.
+     *
+     * Defaults to `shadow` rather than `local`, and that is the important choice.
+     * A verifier that wrongly ACCEPTS a token is a complete authentication
+     * bypass, and it fails silently — every request succeeds, so nothing looks
+     * wrong. Shadow mode makes the first production exposure observational: the
+     * decision still comes from Supabase, while every disagreement is logged with
+     * enough detail to explain it.
+     *
+     * Switch to `local` only after shadow mode has reported zero disagreements
+     * over a meaningful period. That is what removes the round trip and makes
+     * services/authCache.js unnecessary.
+     */
+    jwtMode: (() => {
+      const raw = optional('SUPABASE_JWT_MODE', 'shadow').toLowerCase();
+      return ['off', 'shadow', 'local'].includes(raw) ? raw : 'shadow';
+    })(),
+
+    /**
+     * The project's JWT secret, for projects still signing with HS256.
+     *
+     * Optional, and preferably absent. HS256 is symmetric: the verification key
+     * IS the signing key, so holding it means this server can mint tokens as well
+     * as check them — a credential of the same weight as the service-role key.
+     *
+     * The better configuration is asymmetric signing keys (ES256), where the
+     * public key is published at the JWKS endpoint and no secret is needed at all.
+     * Set this only if the project has not been rotated yet, and remove it once it
+     * has.
+     */
+    jwtSecret: optional('SUPABASE_JWT_SECRET'),
   },
 
   database: {

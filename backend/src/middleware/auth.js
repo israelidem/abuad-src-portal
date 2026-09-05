@@ -10,8 +10,22 @@ import { supabaseAdmin } from '../lib/supabase.js';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getCachedSession, cacheSession } from '../services/authCache.js';
-import { securityLog } from '../lib/logger.js';
+import { securityLog, logger } from '../lib/logger.js';
 import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES, DEV_ROLES } from '../config/roles.js';
+import { env } from '../config/env.js';
+import { verifySupabaseToken } from '../lib/supabaseJwt.js';
+
+/**
+ * The project's JWKS endpoint and expected issuer, derived from SUPABASE_URL.
+ *
+ * Derived rather than configured, because both are a fixed function of the project
+ * URL and two more environment variables would be two more things to get subtly
+ * wrong — an issuer with a trailing slash rejects every token, and the failure
+ * looks like a signing problem rather than a typo.
+ */
+const projectBase = () => env.supabase.url.replace(/\/$/, '');
+const jwksUrl = () => `${projectBase()}/auth/v1/.well-known/jwks.json`;
+const issuer = () => `${projectBase()}/auth/v1`;
 
 /**
  * Resolves a bearer token to a profile.
@@ -25,16 +39,120 @@ import { STAFF_ROLES, ADMIN_ROLES, SUPER_ADMIN_ROLES, DEV_ROLES } from '../confi
  *
  * Only successful resolutions are cached. Failures fall through to the full
  * check every time, so this can never make a bad token look valid.
+ *
+ * ## Local verification (Phase 5)
+ *
+ * `env.supabase.jwtMode` decides how the token is checked:
+ *
+ *   off     getUser() only — the original behaviour.
+ *   shadow  verify locally AND call getUser(); compare; log disagreements;
+ *           trust getUser(). Default.
+ *   local   verify locally; getUser() is not called.
+ *
+ * The 200 ms only actually disappears in `local`. `shadow` exists because a
+ * verifier that wrongly accepts a token is a total authentication bypass that
+ * fails silently, and the only way to earn confidence in one is to run it against
+ * real traffic while something else is still making the decision.
+ *
+ * The profile lookup stays mandatory in every mode. `is_active` and `role` live in
+ * `profiles`, not in the token, and a valid signature says nothing about a student
+ * deactivated thirty seconds ago.
  */
 const resolveSession = async (token) => {
   const cached = getCachedSession(token);
   if (cached) return cached;
 
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  if (error || !data?.user) throw new ApiError(401, 'Invalid or expired session.');
+  const mode = env.supabase.jwtMode;
+
+  /*
+   * Local verification first when enabled, because in `local` mode it is the only
+   * check and in `shadow` mode its result is needed for the comparison.
+   */
+  let localResult = null;
+  if (mode !== 'off') {
+    localResult = await verifySupabaseToken(token, {
+      jwksUrl: jwksUrl(),
+      issuer: issuer(),
+      hmacSecret: env.supabase.jwtSecret || null,
+    });
+  }
+
+  let authUser;
+
+  if (mode === 'local') {
+    /*
+     * A transient failure — JWKS unreachable — falls back to the Auth server
+     * rather than rejecting. Conflating "Supabase is having an incident" with
+     * "this token is forged" would sign every student out during an outage, which
+     * is a worse outcome than paying the round trip for a few minutes.
+     */
+    if (!localResult.ok && localResult.transient) {
+      logger.warn('auth.local_verify_transient', { reason: localResult.reason });
+      const { data, error } = await supabaseAdmin.auth.getUser(token);
+      if (error || !data?.user) throw new ApiError(401, 'Invalid or expired session.');
+      authUser = data.user;
+    } else if (!localResult.ok) {
+      throw new ApiError(401, 'Invalid or expired session.');
+    } else {
+      /*
+       * A claims-derived user object rather than the one getUser() returns.
+       *
+       * It carries what the codebase actually reads — `id` and `email` — and
+       * nothing else, so a caller that starts depending on a field only the Auth
+       * server provides fails in development rather than surprising production
+       * after the switch to `local`.
+       */
+      authUser = {
+        id: localResult.claims.sub,
+        email: localResult.claims.email ?? null,
+        _source: 'local-jwt',
+      };
+    }
+  } else {
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !data?.user) {
+      /*
+       * Shadow mode reports the disagreement in this direction too. Local
+       * accepting a token that Supabase rejects is the dangerous case — a revoked
+       * session, a rotated key, or a bug — and it must be visible before anyone
+       * considers switching to `local`.
+       */
+      if (mode === 'shadow' && localResult?.ok) {
+        logger.error('auth.shadow_disagreement', {
+          direction: 'local_accepted_remote_rejected',
+          reason: error?.message ?? 'no user returned',
+          sub: localResult.claims.sub,
+        });
+      }
+      throw new ApiError(401, 'Invalid or expired session.');
+    }
+
+    authUser = data.user;
+
+    if (mode === 'shadow') {
+      if (!localResult.ok && !localResult.transient) {
+        // Local rejecting a token Supabase accepts is the safe direction — it would
+        // cause a spurious 401 rather than a bypass — but it still means the
+        // verifier is not ready.
+        logger.warn('auth.shadow_disagreement', {
+          direction: 'local_rejected_remote_accepted',
+          reason: localResult.reason,
+          userId: data.user.id,
+        });
+      } else if (localResult.ok && localResult.claims.sub !== data.user.id) {
+        // Both accepted but disagree about WHO. The worst possible outcome, and
+        // the one a naive comparison of booleans would miss entirely.
+        logger.error('auth.shadow_disagreement', {
+          direction: 'subject_mismatch',
+          localSub: localResult.claims.sub,
+          remoteSub: data.user.id,
+        });
+      }
+    }
+  }
 
   const profile = await prisma.profile.findUnique({
-    where: { id: data.user.id },
+    where: { id: authUser.id },
   });
 
   if (!profile) throw new ApiError(401, 'Profile not found.');
@@ -43,8 +161,8 @@ const resolveSession = async (token) => {
   // after the lookup so the message stays specific.
   if (!profile.isActive) throw new ApiError(403, 'This account has been deactivated.');
 
-  cacheSession(token, profile, data.user);
-  return { profile, authUser: data.user };
+  cacheSession(token, profile, authUser);
+  return { profile, authUser };
 };
 
 /**
@@ -71,16 +189,33 @@ export const requireAuth = async (req, _res, next) => {
 /**
  * Restricts a route to specific roles.
  * Usage: router.patch('/:id', requireAuth, requireRole('REP', 'ADMIN'), handler)
+ *
+ * The returned middleware is deliberately NAMED, and the name carries the roles.
+ *
+ * A bare arrow returned from a factory is anonymous, which has two costs that
+ * only show up when something is wrong. An Express error stack reports it as
+ * `<anonymous>`, so a 403 raised here is indistinguishable from any other
+ * middleware in the chain. And a structural test cannot identify which guard is
+ * mounted on a route — `tests/routeGuards.test.mjs` walks the router stack to
+ * assert that every mutating endpoint sits behind an authentication guard, and it
+ * can only do that if the guards are identifiable.
+ *
+ * `requireStaff` therefore reports as `requireRole[REP,ADMIN,SUPER_ADMIN,DEV]`,
+ * which is also the clearest possible answer to "what does this route actually
+ * allow" when read in a stack trace.
  */
-export const requireRole =
-  (...roles) =>
-  (req, _res, next) => {
+export const requireRole = (...roles) => {
+  const guard = (req, _res, next) => {
     if (!req.user) return next(new ApiError(401, 'Authentication required.'));
     if (!roles.includes(req.user.role)) {
       return next(new ApiError(403, 'You do not have permission to perform this action.'));
     }
     next();
   };
+
+  Object.defineProperty(guard, 'name', { value: `requireRole[${roles.join(',')}]` });
+  return guard;
+};
 
 /*
  * The role lists come from config/roles.js rather than being spelled out

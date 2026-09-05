@@ -63,6 +63,7 @@ import notificationRoutes from './routes/notificationRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import announcementRoutes from './routes/announcementRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
+import attachmentRoutes from './routes/attachmentRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
 import clientErrorRoutes from './routes/clientErrorRoutes.js';
 import devRoutes from './routes/dev/index.js';
@@ -128,6 +129,21 @@ app.use('/api/departments', departmentRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/announcements', announcementRoutes);
 app.use('/api/uploads', uploadRoutes);
+
+/*
+ * Attachment delivery.
+ *
+ * Mounted separately from /api/uploads because it is the read side of storage and
+ * has different properties: `optionalAuth` rather than `requireAuth` (a public
+ * ticket's image is readable by a signed-out visitor), no upload rate limiter, and
+ * a body that is image bytes rather than JSON.
+ *
+ * It sits under /api so it inherits apiLimiter — an unauthenticated image endpoint
+ * with no rate limit is a bandwidth amplifier — and maintenanceGuard, which is
+ * read-transparent so images keep loading during maintenance.
+ */
+app.use('/api/attachments', attachmentRoutes);
+
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
 

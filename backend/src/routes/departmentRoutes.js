@@ -367,11 +367,23 @@ router.delete(
   })
 );
 
-/** POST /api/departments */
+/**
+ * POST /api/departments
+ *
+ * `adminWriteLimiter` was missing here and on the two handlers below, which is
+ * audit finding M7 — surfaced independently by the generated API inventory, whose
+ * Limiter column showed these three as `inherited (apiLimiter)` while every other
+ * admin write showed the tighter budget.
+ *
+ * The limiter is not about distrusting admins. It caps the blast radius if a
+ * privileged session is stolen and stops a looping script rewriting the
+ * department list, which every ticket references, hundreds of times.
+ */
 router.post(
   '/',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   validateBody(departmentSchema),
   asyncHandler(async (req, res) => {
     const existing = await prisma.department.findUnique({ where: { slug: req.body.slug } });
@@ -382,11 +394,12 @@ router.post(
   })
 );
 
-/** PATCH /api/departments/:id */
+/** PATCH /api/departments/:id — see the limiter note on POST / above. */
 router.patch(
   '/:id',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   validateBody(updateDepartmentSchema),
   asyncHandler(async (req, res) => {
     const existing = await prisma.department.findUnique({ where: { id: req.params.id } });
@@ -410,11 +423,14 @@ router.patch(
  * DELETE /api/departments/:id
  * Deactivates rather than deletes when tickets reference it, so the
  * historical record stays intact.
+ *
+ * Rate limited — see the note on POST / above.
  */
 router.delete(
   '/:id',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   asyncHandler(async (req, res) => {
     const department = await prisma.department.findUnique({
       where: { id: req.params.id },

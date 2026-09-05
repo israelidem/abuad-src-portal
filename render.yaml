@@ -122,8 +122,26 @@ services:
       - key: R2_FOLDER
         value: abuad-src-portal
 
-      # --- Mail ---
+      # --- Access-token verification ---
       #
+      # `shadow` verifies each bearer token locally AND calls Supabase, compares
+      # the two, logs any disagreement, and trusts Supabase. It costs the same as
+      # the original behaviour and is how confidence in the local verifier is
+      # earned — a verifier that wrongly accepts a token is a complete auth bypass
+      # that fails silently.
+      #
+      # Move to `local` only after zero `auth.shadow_disagreement` log entries over
+      # a meaningful period. That removes a measured ~200ms per request and makes
+      # the in-process session cache unnecessary.
+      - key: SUPABASE_JWT_MODE
+        value: shadow
+
+      # Only for projects still signing with HS256. Leave unset on a project using
+      # asymmetric keys, where the public key is published and no secret is needed.
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+
+      # --- Mail ---
       # An operator assertion, not a detected fact: the verification mail is sent
       # by Supabase Auth and custom SMTP is configured in the Supabase dashboard,
       # so this server cannot find out whether one exists.

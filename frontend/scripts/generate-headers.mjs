@@ -262,15 +262,22 @@ async function main() {
      * URL.createObjectURL (AttachmentPicker.jsx:36) and the compression
      * pipeline's <img> decode fallback does the same (imageCompression.js:108).
      *
+     * The API origin is required too, and that is a change from the Cloudinary
+     * era: attachments are now served from /api/attachments/<key> on the API
+     * rather than from a public bucket URL, because the bucket is private and
+     * delivery has to be authorised against the owning ticket. So the API is both
+     * a connect-src and an img-src.
+     *
      * data: is deliberately absent. Nothing in the app or the built CSS uses a
      * data: image today, and report-only mode will say so if that changes.
      */
     'img-src': sources(
       "'self'",
       'blob:',
+      apiOrigin, // authorised attachment delivery
       CLOUDINARY_DELIVERY,
       supabaseOrigin, // legacy Supabase Storage attachments — lib/uploads.js:229
-      assetsOrigin // R2 delivery origin, once Phase 1 sets VITE_ASSETS_URL
+      assetsOrigin // R2 delivery origin, if delivery ever moves off the API
     ),
 
     /*

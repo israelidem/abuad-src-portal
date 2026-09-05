@@ -81,6 +81,31 @@ const DELTAS = [
       'because their address is unconfirmed has no authenticated route to ask for ' +
       'another link, so this one is unauthenticated and rate-limited.',
   },
+  {
+    change: +1,
+    endpoint: 'POST /api/uploads/authorise',
+    why:
+      'R2 replacement for POST /api/uploads/signature. A new path rather than a ' +
+      'changed one because the response shape differs (presigned PUT plus required ' +
+      'headers, not a Cloudinary parameter set), and because the old endpoint\u2019s ' +
+      '503 is a recorded contract that should be removed deliberately at cleanup.',
+  },
+  {
+    change: +1,
+    endpoint: 'POST /api/uploads/confirm',
+    why:
+      'No Cloudinary equivalent existed: Cloudinary validated content as a ' +
+      'condition of accepting an upload, so the reported id could be trusted. R2 ' +
+      'stores bytes, so validation has to be its own step.',
+  },
+  {
+    change: +1,
+    endpoint: 'GET /api/attachments/*',
+    why:
+      'Authorised delivery from a private bucket. Replaces an unauthenticated ' +
+      'Cloudinary URL, which never enforced the ticket visibility rules that the ' +
+      'ticket_attachments RLS policy describes.',
+  },
 ];
 
 const EXPECTED_TOTAL = DELTAS.reduce((total, d) => total + d.change, BASELINE_TOTAL);
