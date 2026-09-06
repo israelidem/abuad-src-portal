@@ -451,7 +451,10 @@ async function build() {
         const { models, flags } = describeOperations(route.body);
 
         const mw = route.middleware;
-        const cacheMatch = route.chain.match(/cacheFor\(\s*(\d+)/);
+        // Numeric separators are legal in JS (`86_400`), so the digits are matched
+        // with them included and stripped afterwards. Without this, `cacheFor(86_400)`
+        // was reported as "86s" — a plausible-looking wrong answer.
+        const cacheMatch = route.chain.match(/cacheFor\(\s*([\d_]+)/);
 
         endpoints.push({
           method: route.method,
@@ -464,7 +467,7 @@ async function build() {
           authz: AUTHZ_GUARDS.find((g) => mw.includes(g)) ?? 'none',
           limiter: LIMITERS.find((l) => mw.includes(l)) ?? 'inherited (apiLimiter)',
           validators: mw.filter((n) => n.startsWith('validate')),
-          cache: cacheMatch ? `${cacheMatch[1]}s` : 'none',
+          cache: cacheMatch ? `${cacheMatch[1].replace(/_/g, '')}s` : 'none',
           models,
           flags,
           klass,

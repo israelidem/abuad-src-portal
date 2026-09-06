@@ -71,8 +71,26 @@ test('a cache entry never outlives the token itself', () => {
 test('a token expiring sooner than the TTL is capped to its own expiry', () => {
   invalidateAllSessions();
 
-  // 1s of token life against a ~6s TTL: the entry must die with the token.
-  const token = tokenExpiringIn(1, 'short');
+  /*
+   * 5s of token life against the 30s TTL: the entry must die with the token.
+   *
+   * Was 1s, which made this the flaky test in the suite. Two full-suite runs
+   * reported a single unexplained failure while the file passed every time in
+   * isolation — the cause is that `node --test` runs files in parallel, and this
+   * test had a one-second real-time budget between creating the token and reading
+   * it back. Sharing a machine with the moderation suite, which compiles ~400
+   * regexes and is by far the most CPU-bound thing here, that second was
+   * occasionally spent on scheduling. The token then expired and
+   * `getCachedSession` correctly returned null — the test was right and the
+   * budget was wrong.
+   *
+   * 5s keeps the invariant intact and removes a window no plausible scheduling
+   * delay can cross. The comment below is still true: the fix is more slack, not
+   * a sleep.
+   */
+  const TOKEN_LIFE_SECONDS = 5;
+
+  const token = tokenExpiringIn(TOKEN_LIFE_SECONDS, 'short');
   cacheSession(token, profile('user-3'), { id: 'user-3' });
 
   const cached = getCachedSession(token);
@@ -85,7 +103,22 @@ test('a token expiring sooner than the TTL is capped to its own expiry', () => {
     cached.expiresAt - Date.now() <= ttlMs,
     'the entry must not be scheduled to outlive the token'
   );
-  assert.ok(cached.expiresAt - Date.now() <= 1000, 'expiry should be capped to the token, not the TTL');
+
+  /*
+   * The bound is derived from the token's life rather than hardcoded.
+   *
+   * It used to be a literal `1000` paired with a literal 1-second token, so
+   * widening the token's life to remove the flake silently broke the assertion —
+   * which is how the first attempt at this fix turned a rare failure into a
+   * deterministic one. Deriving it means the two cannot drift again.
+   *
+   * The invariant is still meaningful because 5s is far below the 30s TTL: if
+   * capping were broken the stored expiry would be ~30s out, not ~5s.
+   */
+  assert.ok(
+    cached.expiresAt - Date.now() <= TOKEN_LIFE_SECONDS * 1000,
+    'expiry should be capped to the token, not the TTL'
+  );
 });
 
 test('a role change invalidates that user immediately', () => {

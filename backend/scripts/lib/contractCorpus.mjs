@@ -354,9 +354,24 @@ export const CORPUS = [
       'Nothing. Pure signing, no row and no object. Marked as a write only because ' +
       'it consumes uploadLimiter budget.',
     why:
-      'Currently answers 503 in production because storage is unconfigured. That 503 ' +
-      'IS the present contract, and recording it is how the R2 cutover is verified ' +
-      'to have changed it deliberately rather than by accident.',
+      'SUPERSEDED by /authorise and retained only so its 503 stays a recorded ' +
+      'contract. Recording it is how the endpoint\u2019s eventual removal becomes a ' +
+      'visible diff rather than an unexplained 404.',
+  },
+  {
+    method: 'POST',
+    path: '/api/uploads/authorise',
+    auth: 'student',
+    body: { kind: 'ticket', anonymous: false, sizeBytes: 12_345 },
+    write: true,
+    leaves:
+      'Nothing. Issues a presigned PUT and creates no object — the URL expires ' +
+      'unused. Marked as a write because it consumes uploadLimiter budget.',
+    why:
+      'The R2 replacement for /signature. Answers 503 until R2 is configured, and ' +
+      'that 503 is the current contract: recording it now is how the cutover is ' +
+      'verified to have changed it deliberately. `sizeBytes` is required and signed, ' +
+      'which is what replaces Cloudinary\u2019s server-enforced max_bytes.',
   },
 ];
 
@@ -534,5 +549,24 @@ export const KNOWN_UNCOVERED = [
   {
     pattern: 'DELETE *',
     reason: 'Destructive by definition. Needs seeded fixtures created by the run itself.',
+  },
+
+  /* ---- needs an object that does not exist yet ---- */
+  {
+    pattern: 'POST /api/uploads/confirm',
+    reason:
+      'Confirms a key that has actually been uploaded, so a fixture would have to ' +
+      'perform a real PUT to R2 first. Covered instead by tests/r2Service.test.mjs, ' +
+      'which exercises every branch — accepted image, PHP payload, oversize, empty, ' +
+      'missing, unreachable — with an injected fetch and no bucket.',
+  },
+  {
+    pattern: 'GET /api/attachments/*',
+    reason:
+      'Needs a stored R2 object to serve. There are none: Cloudinary was never ' +
+      'configured, so every existing attachment is a legacy Supabase Storage path ' +
+      'that this route does not handle. Becomes coverable once R2 is configured and ' +
+      'the first upload lands, at which point the placeholder resolver can discover ' +
+      'a key from a ticket\u2019s attachments.',
   },
 ];

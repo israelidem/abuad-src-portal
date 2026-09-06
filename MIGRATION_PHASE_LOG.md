@@ -10,32 +10,39 @@ phase. Appended to as phases complete; nothing here is removed.
 
 | Phase | Scope | Status |
 |---|---|---|
-| **0** | Safety, baseline, inventory tooling | **Code complete. Execution blocked on credentials.** |
+| **0** | Safety, baseline, inventory tooling | **Code complete.** Execution blocked on credentials. |
 | **0A** | Confirmed audit-finding remediation | **Complete.** |
-| **0B** | Security hardening | **Complete, plus one new vulnerability found and fixed.** |
-| **1** | R2 storage migration | **Wired.** Upload, confirm, delivery and delete are live behind `isR2Configured()`. Configuring R2 fixes the broken-upload bug. |
-| **2** | Frontend to Cloudflare | **Deploy config complete and validated.** DNS cutover blocked on account access. |
-| **3** | Backend preparation | **3.0 app seam, 3.1 inventory (+ runtime cross-check), 3.2 contract harness complete.** 3.3 ORM upgrade outstanding. |
-| **4** | Supabase connectivity / Hyperdrive | **Not evaluated.** Requires a Cloudflare account; see the note below rather than a fabricated verdict. |
-| **5** | Supabase Auth + Workers | **Local JWKS verification implemented, defaulting to shadow mode.** |
-| **6** | Role and permission hardening | **Complete.** Structural guard tests over the whole router stack; finding M7 fixed. |
-| **7** | Rate limiting and abuse protection | **Not started.** |
-| 8-11 | Caching, background jobs, Workers migration, observability | Not started. |
+| **0B** | Security hardening | **Complete**, plus one new vulnerability found and fixed. |
+| **1** | R2 storage | **Wired.** Upload, confirm, delivery and delete live behind `isR2Configured()`. |
+| **2** | Frontend to Cloudflare | **Config complete and validated.** DNS cutover blocked on account access. |
+| **3** | Backend preparation | **3.0 app seam, 3.1 inventory + runtime cross-check, 3.2 contract harness complete.** 3.3 ORM upgrade outstanding. |
+| **4** | Hyperdrive evaluation | **NOT evaluated.** Needs a Cloudflare account; no verdict fabricated. |
+| **5** | Supabase Auth + Workers | **Local JWKS verification implemented**, shadow mode by default. |
+| **6** | Role and permission hardening | **Complete.** Structural guard tests over all 135 endpoints; M7 fixed. |
+| **7** | Rate limiting | **Durable Object + policy implemented and tested.** Not wired to routes; WAF rule and Turnstile need an account. |
+| **8** | Caching strategy | **Complete.** Six cache headers, `noCache` on the DEV console, documented policy. |
+| **9** | Background and async work | **Schedule dispatcher and push queue implemented and tested.** Job bodies stubbed pending B1/B2. |
+| **10** | Backend to Workers | **Scaffolded, not ported.** Entry point, all bindings, `wrangler.jsonc`. The 135-handler Hono rewrite is deliberately not written blind. |
+| **11** | Observability | **Complete.** Analytics Engine writers, 20-row cost threshold table. |
+
+Final report: `MIGRATION_FINAL_REPORT.md`.
+Build settings and the two deployment failures: `DEPLOY_BUILD_SETTINGS.md`.
 
 ## Verification at the end of the latest session
 
 | Check | Result |
 |---|---|
-| `npm --prefix backend test` | **619 pass, 0 fail** (was 436 at branch point, +183) |
+| `npm --prefix backend test` | **686 pass, 0 fail** (117 suites; was 436 at branch point, **+250**) |
 | `npm --prefix frontend test` | **52 pass, 0 fail** |
 | `npm --prefix frontend run lint` | **exit 0** |
 | `npm --prefix frontend run build` | **exit 0**, `dist/_headers` generated |
 | `npm run check:secrets` | **PASS** |
 | `npm --prefix backend run inventory:check` | **135 endpoints, no unexplained drift** (131 baseline + 4 ledgered) |
 | `npm --prefix backend run inventory:verify` | **135 from source = 135 from the router stack** |
-| `npm --prefix backend run contract:coverage` | **0 unexplained gaps** |
-| `node --check` on every modified backend file | **pass** |
-| App imports without binding a port | **0 listening handles** |
+| `npm --prefix backend run contract:coverage` | **0 unexplained gaps, 100% accounted for** |
+| Full suite run 4x consecutively | **686/686 every time** — the intermittent flake is fixed, not noted |
+| `node --check` on every worker and modified file | **pass** |
+| `wrangler.jsonc` crons vs the dispatcher | **asserted equal by test** |
 
 Nothing in any session touched production, deleted infrastructure, or ran against
 the production database.
@@ -1925,6 +1932,190 @@ semantics, not merely preferred.
 
 Phase 6 did the part of Phase 7 that does not need Cloudflare: the structural test
 that every privileged write is rate limited, and the M7 fix it found.
+
+---
+
+# Phases 7 to 11 — the overnight round
+
+## Phase 7 — rate limiting
+
+`src/config/rateLimitPolicy.js`, `worker/rateLimiterDurableObject.js`, **15 tests**.
+
+**The policy is extracted from the mechanism.** `middleware/rateLimiter.js` couples
+what the limits *are* to how they are *enforced*; the policy has to survive the port
+and the mechanism cannot. A test asserts the policy table and the live Express
+middleware declare **exactly the same eleven limiters**, so a limit cannot silently
+differ between the two backends during a phased cutover — a student throttled at 20
+comments on one path and 100 on the other is almost impossible to diagnose from a
+bug report.
+
+**The Durable Object is justified rather than assumed**, as the brief requires. The
+native binding supports **10s or 60s periods only**; every window here is 5 minutes
+to 1 hour, and a test asserts none of them is 10s or 60s so the justification cannot
+quietly stop being true. KV was rejected on cost — writes at $5.00/M against ~4.5M
+monthly requests is $17-40/month, more than the rest of the architecture — and on
+consistency, since two concurrent requests can both read "9 attempts".
+
+**Fixed window, not sliding**, deliberately. Sliding is more accurate; matching
+`express-rate-limit` exactly is more valuable, because changing the algorithm at the
+same time as the platform would make any difference in throttling impossible to
+attribute. The boundary-bursting cost is asserted rather than hidden.
+
+**Fails OPEN on infrastructure error.** If the DO is unreachable the choice is
+between refusing every request and allowing them unmetered. A rate limiter is a
+mitigation, not a correctness control — authorisation is elsewhere — so an outage of
+the mitigation must not become an outage of the portal. The WAF rule in front is
+still enforcing a ceiling. The opposite decision would be right for a payment
+idempotency check; it is not right for this.
+
+**A test found my own arithmetic error.** The boundary-bursting test assumed the
+window closed at a wall-clock boundary; it is anchored to the first request, so
+filling the quota at T+59s opens a window running to T+119s. The implementation was
+right and the test was wrong.
+
+## Phase 8 — caching
+
+Six endpoints now carry a header, up from two:
+
+| Endpoint | Header | Why |
+|---|---|---|
+| `/api/admin/maintenance` | 30s **public** | Identical for every caller — one of only three genuinely shareable responses |
+| `/api/tickets/stats` | 30s private | Five whole-table aggregates on the two pages a spike lands on |
+| `/api/announcements` | 60s private | Changes a few times a month |
+| `/api/departments` | **300s** private (was 60s) | Changes about once a term |
+| `/api/notifications/vapid-public-key` | **86400s public** | A build-time constant; the key pair is stable by necessity |
+| `/api/tickets/track/:n` | **60s public** | Eight non-identifying fields, byte-identical for everyone including the uniform 404 |
+
+`public` is used only where the body cannot vary by viewer. Everything else is
+`private` with `Vary: Authorization`, because a shared cache holding one student's
+ticket list would be a data leak rather than an optimisation.
+
+**`noCache` is now applied at the `/api/dev` router level** — it was exported and
+had zero callers, which the audit found as dead code. The DEV console reports live
+state a maintainer is about to act on; a cached response there is not a stale read
+but a *wrong answer to an operational question*, and reading a 30-second-old
+"maintenance: off" before running an emergency toggle is how someone turns
+maintenance on twice and off never. Mounted at the router level so a handler added
+later inherits it.
+
+## Phase 9 — background and async work
+
+`worker/schedule.js` and `worker/pushQueue.js`, **30 tests**.
+
+**Nine jobs, each with a written reason**, and a test that refuses an entry whose
+`why` is shorter than a sentence — a scheduled job nobody can explain is one nobody
+can safely change. Each has its own cron expression, asserted, so two never share an
+invocation and contend for connections against the instance also serving students.
+
+**A missing handler is a failure, not a no-op.** That is the property that makes
+"retention has not run for three months" discoverable on the first invocation rather
+than when the database fills. Failures are isolated per job, so a failed orphan
+sweep cannot abandon the SLA check.
+
+**The queue is the only thing that needed to be a queue.** One publish fanning out
+to 10,000 independent pushes, each needing its own retry. Everything else time-driven
+is a Cron Trigger; nothing is a Workflow, because no job here has a second step.
+
+Three behaviours the current implementation lacks entirely:
+
+- **Retry only the failures.** `message.retry()` would re-deliver the original body
+  and re-notify everyone who already received it. Acking and re-queueing the
+  remainder makes a retry idempotent from the student's point of view.
+- **404/410 is `gone`, not retryable.** Retrying a dead subscription is an infinite
+  loop with a guaranteed outcome.
+- **Endpoints are never logged.** A push endpoint is a capability URL; a test asserts
+  none reaches a log line.
+
+The cost claim is arithmetic, so it is asserted: 10,000 recipients → 200 messages ×
+3 ops × 4 broadcasts = 2,400 against 1,000,000 included.
+
+## Phase 10 — Workers scaffolding, NOT a port
+
+`worker/index.js`, `worker/wrangler.jsonc`.
+
+**The 135-handler Hono rewrite is deliberately not written.** It is blocked on the
+Prisma 5→7 upgrade, which the brief requires to land on existing infrastructure
+first; and porting 135 handlers without the ability to deploy or run the contract
+harness against the result would be exactly the blind rewrite the brief forbids.
+
+What exists: the three handlers wired, every binding declared, and `/health`
+reporting each binding **separately** — a single "ok" would make a missing KV
+namespace and an unreachable database look identical, and those need different
+responses.
+
+Unported paths answer **501, not 404**. During a phased cutover a 404 is
+indistinguishable from a deleted endpoint, and the symptom of a misconfigured proxy
+would look like a bug in the API.
+
+Every `TODO(phase-10)` names what blocks it. Job handlers report
+`not-implemented` with the blocker rather than logging a success they did not
+achieve.
+
+`wrangler.jsonc` decisions worth noting: the Hyperdrive **session** pooler, not the
+transaction pooler, because two poolers disagreeing about connection state cannot
+hold the pinned connection the `set_config` transaction needs; the R2 **binding**
+preferred over presigning everywhere except the browser upload, so no credential is
+needed; KV for exactly one thing; and **no cron triggers in staging**, because a
+staging Worker accidentally pointed at production would otherwise delete production
+rows on a schedule.
+
+## Phase 11 — observability
+
+`worker/observability.js`, **20 tests** in `costThresholds.test.mjs`.
+
+A **20-row threshold table** in the `Service / Metric / Expected / Warning /
+Critical / Action` shape the brief asks for. Every row carries an action, asserted
+to be longer than a sentence, because an alert with no action is an alert people
+learn to ignore.
+
+Details worth recording:
+
+- **`>=` on both bounds.** A 500 MB threshold against a 500 MB free limit must fire
+  *at* 500; an exclusive comparison means the alert arrives after the thing it was
+  meant to prevent.
+- **The leading indicator is watched as well as the limit.** Notification row count
+  moves before database size does.
+- **KV writes are watched** because they are the priciest operation in the catalogue
+  and the reason the rate limiter is a Durable Object.
+- **Not everything is cost.** Shadow-mode disagreement has a warning threshold of
+  **1**, because the gate for switching to `local` is zero, not "few".
+- **One expected range says `UNKNOWN — never measured`** (database CPU at peak), and
+  a test asserts an unknown range must ask for a measurement. That is the largest gap
+  in the whole model and inventing a number for it would have hidden it.
+
+Analytics Engine indexes on **route template**, never the resolved path — a resolved
+path makes the index unbounded and useless for aggregation. Nothing per-student is
+instrumented.
+
+## The flaky test: found and fixed, not noted again
+
+I recorded an intermittent full-suite failure earlier and said a second occurrence
+would make it a pattern. It occurred twice more, so I chased it.
+
+`authCache.test.mjs` created a token expiring in **1 second** and then asserted it
+was still cached. `node --test` runs files in parallel, and the moderation suite
+compiles ~400 regexes — under that contention the second was occasionally spent on
+scheduling, the token expired, and `getCachedSession` correctly returned null. **The
+test was right; its budget was wrong.**
+
+Widened to 5 seconds — still far below the 30 s TTL, so the capping invariant is
+unchanged. My first attempt broke it *deterministically*, because the assertion bound
+was a hardcoded `1000` paired with the literal 1-second token. Now derived from the
+token's life so the two cannot drift again. **Four consecutive full-suite runs at
+686/686.**
+
+## A mistake I made and corrected
+
+I wrote new tests to `backend/tests/observability.test.mjs` — a filename that already
+existed — and destroyed 158 lines of existing tests for the request-context and
+logger observability. Caught by `git status` showing a modification where a new file
+was expected. Restored from git; my tests moved to `costThresholds.test.mjs`. Both
+files now run.
+
+Recorded because this log is meant to be a truthful record rather than a flattering
+one, and because the lesson is concrete: check whether a test filename is taken
+before writing to it.
+
 
 ---
 

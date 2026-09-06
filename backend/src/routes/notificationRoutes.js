@@ -14,6 +14,7 @@ import { asyncHandler } from '../middleware/errorHandler.js';
 import { requireAuth } from '../middleware/auth.js';
 import { notificationLimiter } from '../middleware/rateLimiter.js';
 import { validateBody, validateQuery } from '../middleware/validate.js';
+import { cacheFor } from '../middleware/httpCache.js';
 
 import { env } from '../config/env.js';
 import { pushEnabled } from '../services/pushService.js';
@@ -29,9 +30,22 @@ const router = express.Router();
  * GET /api/notifications/vapid-public-key
  * The client needs this to call pushManager.subscribe(). It's a public
  * key by design — safe to hand out, and only to signed-in users anyway.
+ *
+ * CACHING: 24 hours, `public`, and therefore edge-cacheable.
+ *
+ * This is a build-time constant returned from an unauthenticated endpoint with an
+ * identical body for every caller, which makes it one of only three genuinely
+ * shareable responses in the API. A day is safe because the key pair is stable by
+ * necessity — regenerating it silently invalidates every existing browser
+ * subscription (render.yaml:66-70), so it is not a value that changes casually.
+ *
+ * The `enabled` flag in the body moves if push is switched off, and a day of
+ * staleness there is harmless: the subscribe call would simply fail and the UI
+ * already handles that.
  */
 router.get(
   '/vapid-public-key',
+  cacheFor(86_400, { scope: 'public', staleSeconds: 86_400 }),
   asyncHandler(async (_req, res) => {
     res.json({ publicKey: env.vapid.publicKey ?? null, enabled: pushEnabled });
   })

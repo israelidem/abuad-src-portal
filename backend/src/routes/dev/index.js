@@ -47,6 +47,7 @@
 import express from 'express';
 
 import { requireAuth, requireDev } from '../../middleware/auth.js';
+import { noCache } from '../../middleware/httpCache.js';
 
 import overviewRoutes from './overview.js';
 import monitoringRoutes from './monitoring.js';
@@ -67,6 +68,28 @@ const router = express.Router();
  * sub-router declaring an unusual prefix.
  */
 router.use(requireAuth, requireDev);
+
+/*
+ * Nothing under this prefix may be cached, by anyone, ever.
+ *
+ * Mounted at the router level for the same reason the guard above is: so a handler
+ * added later inherits it rather than having to remember it.
+ *
+ * The DEV console reports live state that a developer is about to act on — the
+ * error ring, connection counts, feature-flag values, whether maintenance mode is
+ * on. A cached response here is not a stale read, it is a *wrong answer to an
+ * operational question*, and the decision made from it can be destructive: reading
+ * a 30-second-old "maintenance: off" before running an emergency toggle is how a
+ * maintainer turns maintenance on twice and off never.
+ *
+ * `no-store` rather than `no-cache`: several of these responses contain data from
+ * every account in the portal, and `no-cache` still permits writing to disk.
+ *
+ * Note that `noCache` was exported from middleware/httpCache.js and had no callers
+ * until this line — the audit found it as dead code. It was written for exactly
+ * this purpose and never wired in.
+ */
+router.use(noCache);
 
 /**
  * Confirms the caller holds the Developer permission.

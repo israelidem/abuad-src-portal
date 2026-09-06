@@ -1358,9 +1358,22 @@ router.patch(
  * account. Deliberately minimal: status and timestamps only, no
  * description, no comments, no author. The ticket number is guessable
  * (SRC-000142), so anything returned here is effectively public.
+ *
+ * CACHING: 60 seconds, `public`, and therefore edge-cacheable.
+ *
+ * `public` is safe here in a way it is almost nowhere else in this API, and the
+ * reason is the narrow select rather than the absence of auth: the response
+ * contains eight non-identifying fields and is byte-identical for every caller,
+ * including the uniform 404 that a private or non-existent ticket returns. There is
+ * no viewer-dependent content for a shared cache to leak.
+ *
+ * 60 seconds also blunts the enumeration this endpoint is deliberately designed to
+ * tolerate — ticket numbers are sequential, so a scraper walking SRC-000001 upward
+ * will mostly be served by the edge rather than reaching the database.
  */
 router.get(
   '/track/:ticketNumber',
+  cacheFor(60, { scope: 'public', staleSeconds: 300 }),
   asyncHandler(async (req, res) => {
     const ticketNumber = String(req.params.ticketNumber || '').trim().toUpperCase();
 

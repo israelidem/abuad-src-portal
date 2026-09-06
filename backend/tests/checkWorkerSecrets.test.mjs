@@ -126,6 +126,32 @@ describe('inspectText — credential shapes', () => {
     assert.match(found[0].why, /postgres URL/);
   });
 
+  /**
+   * The Hyperdrive binding legitimately carries a `localConnectionString` so
+   * `wrangler dev` can reach a local database, and the conventional value is
+   * `postgres:postgres@localhost`. A string naming localhost cannot leak a
+   * production credential — it describes a database on the developer's machine.
+   *
+   * Found by the guard firing on the real binding added in Phase 10. The exclusion
+   * is narrow deliberately: refining the pattern keeps checking the file, whereas
+   * allow-listing the file would have stopped checking one that later holds real
+   * binding IDs.
+   */
+  it('allows a localhost connection string, which cannot leak anything', () => {
+    for (const host of ['localhost:5432', '127.0.0.1:5432']) {
+      assert.deepEqual(
+        keys(`  "localConnectionString": "postgresql://postgres:postgres@${host}/postgres"`),
+        [],
+        `${host} should be allowed`
+      );
+    }
+  });
+
+  it('still catches a private-network host, which is somebody\u2019s database', () => {
+    const found = findings('  "CONN": "postgresql://admin:secret123@10.0.0.5:5432/app"');
+    assert.equal(found.length, 1, 'a 10.x host is not localhost');
+  });
+
   it('catches an AWS access key id and a GitHub token', () => {
     assert.equal(findings('  "A": "AKIAIOSFODNN7EXAMPLE"').length, 1);
     assert.equal(findings('  "B": "ghp_16CharactersOfNoise00"').length, 1);

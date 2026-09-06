@@ -82,20 +82,26 @@ const updateDepartmentSchema = departmentSchema.partial().refine(
 router.get(
   '/',
   /*
-   * Cacheable for a minute.
+   * Cacheable for five minutes.
    *
    * Departments are the closest thing this API has to static data — a desk is
    * created or retired a handful of times a year — and every page that offers the
-   * report form or a department filter re-fetches the identical list. A minute of
-   * `max-age` with five minutes of `stale-while-revalidate` makes repeat
-   * navigation instant while keeping a newly added desk visible quickly.
+   * report form or a department filter re-fetches the identical list.
+   *
+   * Raised from one minute to five during the caching review. The original window
+   * was chosen conservatively; the list genuinely changes on the order of once a
+   * term, and with fifteen minutes of `stale-while-revalidate` a newly added desk
+   * still appears on the next navigation rather than after the window. The reason
+   * to be conservative here would be a desk that must appear *immediately*, and
+   * there is no such flow — creating one is an admin action followed by telling
+   * people about it.
    *
    * `private` rather than `public` because the response differs for an admin:
    * `?includeInactive=true` returns retired desks. That variant carries a query
    * string, so it is a different cache key, and `Vary: Authorization` covers the
    * case of two accounts sharing one browser profile.
    */
-  cacheFor(60, { staleSeconds: 300 }),
+  cacheFor(300, { staleSeconds: 900 }),
   asyncHandler(async (req, res) => {
     const includeInactive = req.query.includeInactive === 'true';
 

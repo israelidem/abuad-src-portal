@@ -97,7 +97,27 @@ const ALLOWED = new Set([
  */
 const VALUE_SHAPES = [
   { name: 'a JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./ },
-  { name: 'a postgres URL with a password', re: /postgres(?:ql)?:\/\/[^:\s]+:[^@\s]{3,}@/i },
+  {
+    name: 'a postgres URL with a password',
+    /*
+     * Localhost is excluded, and the exclusion is narrow on purpose.
+     *
+     * `wrangler.jsonc` legitimately carries a `localConnectionString` for the
+     * Hyperdrive binding so `wrangler dev` can reach a local database, and the
+     * conventional value is `postgres:postgres@localhost`. A connection string
+     * naming localhost cannot leak a production credential — it describes a
+     * database on the developer's own machine.
+     *
+     * This was found by the guard itself firing on the Hyperdrive binding added in
+     * Phase 10. Refining the pattern is the right response; adding the file to an
+     * exception list would have been the wrong one, because it would stop checking
+     * a file that will later hold real binding IDs.
+     *
+     * Any other host is still caught, including a private IP — a database on
+     * 10.x is still somebody's database.
+     */
+    re: /postgres(?:ql)?:\/\/[^:\s]+:[^@\s]{3,}@(?!localhost[:/]|127\.0\.0\.1[:/]|\[::1\])/i,
+  },
   { name: 'an OpenAI-style key', re: /\bsk-[A-Za-z0-9_-]{16,}/ },
   { name: 'a GitHub token', re: /\bgh[pousr]_[A-Za-z0-9]{16,}/ },
   { name: 'an AWS access key id', re: /\bAKIA[0-9A-Z]{16}\b/ },
