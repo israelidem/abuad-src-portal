@@ -161,22 +161,35 @@ test('STEADY STATE: a full-size word list scans a maximum-length comment within 
   // below; keep both.
   await evaluateComment(body, { terms });
 
-  const started = process.hrtime.bigint();
-  const runs = 20;
+  // Timed per-run and reduced to the MEDIAN, not the mean, and that choice is
+  // the whole robustness of this test.
+  //
+  // A mean over 20 runs is hostage to a single outlier: one GC pause or one
+  // scheduler stall on a busy runner drags the average past the budget while
+  // every actual scan was fast. node:test runs suites in parallel and the
+  // moderation suite is the most CPU-heavy one here, so that contention is not
+  // hypothetical — it is exactly what made this test flaky. The median ignores
+  // a handful of spikes, and a real latency regression raises every run rather
+  // than one, so it still trips the assertion. Same reasoning as the authCache
+  // flake fix: measure the invariant, not the runner's mood.
+  const runs = 21;
+  const timings = [];
   for (let i = 0; i < runs; i += 1) {
+    const started = process.hrtime.bigint();
     // eslint-disable-next-line no-await-in-loop
     await evaluateComment(body, { terms });
+    timings.push(Number(process.hrtime.bigint() - started) / 1e6);
   }
-  const meanMs = Number(process.hrtime.bigint() - started) / 1e6 / runs;
+  timings.sort((a, b) => a - b);
+  const medianMs = timings[Math.floor(timings.length / 2)];
 
-  // 25ms, not the 10ms the benchmark aims for. This runs on shared CI
-  // and on whatever laptop happens to be busy, and a flaky performance
-  // test gets deleted rather than investigated. The measured mean at this
-  // size was ~1-3ms, so 25ms still fails loudly if the cost regresses by
-  // an order of magnitude — which is the regression worth catching.
+  // 25ms, not the 10ms the benchmark aims for. The measured median at this size
+  // is ~1-3ms, so 25ms still fails loudly if the cost regresses by an order of
+  // magnitude — which is the regression worth catching — while surviving a
+  // loaded machine.
   assert.ok(
-    meanMs < 25,
-    `scanning a 2000-char comment against ${cap} terms took ${meanMs.toFixed(2)}ms on average; ` +
+    medianMs < 25,
+    `scanning a 2000-char comment against ${cap} terms took a median of ${medianMs.toFixed(2)}ms; ` +
       'the filter blocks the event loop, so this is a latency regression for every request'
   );
 });
