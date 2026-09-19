@@ -4,7 +4,7 @@
   "private": true,
   "description": "ABUAD SRC Portal — student feedback and complaint tracking",
   "//packageManager": "Pins the package manager for CI. Cloudflare Workers Builds picks a manager by sniffing for a lockfile, and this repository has none at the root — only backend/ and frontend/ do. With nothing to sniff it chose bun, ran `bun install` against a root package.json with zero dependencies, reported 'No packages! Deleted empty lockfile', and the build then failed with 'vite: not found' because frontend/node_modules was never created. Naming the manager removes the guess.",
-  "packageManager": "npm@12.0.1",
+  "packageManager": "npm@10.9.2",
   "engines": {
     "node": ">=22"
   },
