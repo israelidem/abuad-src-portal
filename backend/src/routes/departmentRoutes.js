@@ -181,7 +181,7 @@ router.get(
 router.get(
   '/staff',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   asyncHandler(async (_req, res) => {
     const staff = await prisma.profile.findMany({
       where: { role: { in: [...STAFF_ROLES] }, isActive: true },
@@ -219,7 +219,7 @@ router.get(
 router.get(
   '/:id/staff',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const department = await prisma.department.findUnique({
       where: { id: req.params.id },
@@ -280,17 +280,17 @@ router.post(
     if (!STAFF_ROLES.includes(member.role)) {
       throw new ApiError(
         400,
-        'Only SRC representatives and admins can staff a department. Change the account\u2019s role first.'
+        'Only SRC reps and admins can be assigned to a department. Change the account\u2019s role first.'
       );
     }
     if (!member.isActive) {
       throw new ApiError(
         400,
-        'That account is deactivated, so it cannot staff a desk. Reactivate it first.'
+        'That account is deactivated, so it cannot be assigned to a desk. Reactivate it first.'
       );
     }
     if (member.srcDepartmentId === department.id) {
-      throw new ApiError(409, `${member.fullName} already staffs ${department.name}.`);
+      throw new ApiError(409, `${member.fullName} is already assigned to ${department.name}.`);
     }
 
     const updated = await prisma.profile.update({
@@ -318,7 +318,7 @@ router.post(
 
     res.status(201).json({
       staff: updated,
-      message: `${member.fullName} now staffs ${department.name}.`,
+      message: `${member.fullName} is now assigned to ${department.name}.`,
     });
   })
 );
@@ -345,7 +345,7 @@ router.delete(
     if (!member) throw new ApiError(404, 'That account does not exist.');
 
     if (member.srcDepartmentId !== req.params.id) {
-      throw new ApiError(409, `${member.fullName} does not staff this department.`);
+      throw new ApiError(409, `${member.fullName} is not assigned to this department.`);
     }
 
     const openAssignments = await prisma.ticket.count({
@@ -365,7 +365,7 @@ router.delete(
     });
 
     res.json({
-      message: `${member.fullName} no longer staffs this department.`,
+      message: `${member.fullName} is no longer assigned to this department.`,
       // Stated rather than silently handled: an admin who has just unstaffed a
       // desk needs to know work is still pointing at that person.
       openAssignmentsLeftInPlace: openAssignments,

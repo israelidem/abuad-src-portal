@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import { Check, Mail, Shield, Compass } from 'lucide-react';
+import { Check, Mail, Shield, Compass, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
@@ -31,7 +31,7 @@ const FIELDS = [
  */
 const ROLE_LABELS = {
   STUDENT: 'Student',
-  REP: 'SRC Representative',
+  REP: 'SRC Rep',
   ADMIN: 'Administrator',
   SUPER_ADMIN: 'Super Administrator',
   DEV: 'Developer',
@@ -39,7 +39,7 @@ const ROLE_LABELS = {
 
 
 export default function Profile() {
-  const { profile, user, updateProfile } = useAuth();
+  const { profile, user, updateProfile, deleteAccount } = useAuth();
   const toast = useToast();
 
   const [form, setForm] = useState({
@@ -50,10 +50,33 @@ export default function Profile() {
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const update = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
     setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const handleDeleteAccount = async () => {
+    const first = window.confirm(
+      'Delete your account permanently? Your profile and sign-in will be removed. Historical reports and moderation/audit records will be retained in anonymised form.'
+    );
+    if (!first) return;
+
+    const phrase = window.prompt('Type DELETE MY ACCOUNT to confirm.');
+    if (phrase !== 'DELETE MY ACCOUNT') {
+      toast.info('Account deletion cancelled.');
+      return;
+    }
+
+    setDeleting(true);
+    try {
+      await deleteAccount();
+      window.location.assign('/');
+    } catch (err) {
+      toast.error(err.displayMessage ?? err.message);
+      setDeleting(false);
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -143,6 +166,29 @@ export default function Profile() {
       <div className="mt-6">
         <NotificationSettings />
       </div>
+
+      {profile?.role === 'STUDENT' && (
+        <section className="mt-6 rounded-xl border border-red-200 bg-red-50 p-5 dark:border-red-900/60 dark:bg-red-950/20">
+          <div className="flex items-start gap-3">
+            <Trash2 size={18} className="mt-0.5 shrink-0 text-red-700 dark:text-red-400" />
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold text-red-900 dark:text-red-200">Delete account</h2>
+              <p className="mt-1 text-sm leading-relaxed text-red-800 dark:text-red-300">
+                Permanently remove your personal profile and sign-in. Reports, comments, and audit records required for portal traceability remain anonymised.
+              </p>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={deleting}
+                className="mt-4 flex min-h-11 items-center gap-2 rounded-lg border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+              >
+                {deleting ? <Spinner size="sm" /> : <Trash2 size={15} />}
+                Permanently delete my account
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/*
         Replay the walkthrough.

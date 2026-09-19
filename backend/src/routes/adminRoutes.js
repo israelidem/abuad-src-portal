@@ -619,12 +619,15 @@ router.get(
     const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const since = new Date(Date.now() - days * 86_400_000);
 
+    const ticketWindow = { createdAt: { gte: since } };
+
     const [byStatus, byCategory, byUrgency, totals, resolved, ratings, topDepartments] =
       await Promise.all([
-        prisma.ticket.groupBy({ by: ['status'], _count: true }),
-        prisma.ticket.groupBy({ by: ['category'], _count: true, where: { createdAt: { gte: since } } }),
-        prisma.ticket.groupBy({ by: ['urgency'], _count: true, where: { createdAt: { gte: since } } }),
+        prisma.ticket.groupBy({ by: ['status'], _count: true, where: ticketWindow }),
+        prisma.ticket.groupBy({ by: ['category'], _count: true, where: ticketWindow }),
+        prisma.ticket.groupBy({ by: ['urgency'], _count: true, where: ticketWindow }),
         prisma.ticket.aggregate({
+          where: ticketWindow,
           _count: true,
           _sum: { upvoteCount: true, commentCount: true },
         }),
@@ -633,11 +636,15 @@ router.get(
           where: { resolvedAt: { not: null, gte: since } },
           select: { createdAt: true, resolvedAt: true, dueAt: true },
         }),
-        prisma.ticketRating.aggregate({ _avg: { score: true }, _count: true }),
+        prisma.ticketRating.aggregate({
+          where: { createdAt: { gte: since } },
+          _avg: { score: true },
+          _count: true,
+        }),
         prisma.ticket.groupBy({
           by: ['departmentId'],
           _count: true,
-          where: { departmentId: { not: null }, createdAt: { gte: since } },
+          where: { ...ticketWindow, departmentId: { not: null } },
           orderBy: { _count: { departmentId: 'desc' } },
           take: 5,
         }),
@@ -881,6 +888,9 @@ router.get(
 
     const where = {
       moderationStatus: status,
+      // APPROVED is a moderation outcome, not the default state of every
+      // ordinary comment. Only rows that entered the queue belong in this tab.
+      ...(status === MODERATION_STATUS.APPROVED ? { flaggedAt: { not: null } } : {}),
       ...(includeDeleted ? {} : { deletedAt: null }),
     };
 

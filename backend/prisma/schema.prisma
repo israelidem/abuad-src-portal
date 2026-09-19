@@ -598,6 +598,7 @@ model AppSettings {
 
   /// Identity. Shown pre-sign-in, so both are publicly readable.
   portalName            String   @default("ABUAD SRC Portal") @map("portal_name")
+  portalDescription     String   @default("Report campus issues to the Students' Representative Council and track how they're resolved.") @map("portal_description")
   supportEmail          String?  @map("support_email")
 
   restrictSignupDomains Boolean  @default(false) @map("restrict_signup_domains")

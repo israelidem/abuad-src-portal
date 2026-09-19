@@ -100,6 +100,13 @@ export const resendVerificationSchema = z.object({
   email: z.string().trim().toLowerCase().email('Please enter a valid email address.'),
 });
 
+/** Destructive self-service account deletion requires an explicit phrase. */
+export const deleteAccountSchema = z.object({
+  confirmation: z.literal('DELETE MY ACCOUNT', {
+    errorMap: () => ({ message: 'Type DELETE MY ACCOUNT to confirm account deletion.' }),
+  }),
+});
+
 export const appSettingsSchema = z.object({
   restrictSignupDomains: z.boolean(),
   allowedDomains: z.array(

@@ -221,6 +221,16 @@ export function AuthProvider({ children }) {
     return updated;
   };
 
+  const deleteAccount = async () => {
+    const result = await authApi.deleteMe('DELETE MY ACCOUNT');
+    activeUserId.current = null;
+    resetNotifications();
+    await supabase.auth.signOut();
+    commitProfile(null);
+    setSession(null);
+    return result;
+  };
+
   const value = useMemo(
     () => ({
       session,
@@ -285,6 +295,7 @@ export function AuthProvider({ children }) {
       resetPassword,
       updatePassword,
       updateProfile,
+      deleteAccount,
       refreshProfile: () => (session?.user ? loadProfile(session.user.id) : null),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

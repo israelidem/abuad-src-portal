@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "abuad-src-api-staging",
+  "main": "staging-health.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  "vars": {
+    "NODE_ENV": "staging",
+    "SUPABASE_JWT_MODE": "shadow",
+    "MAIL_SENDER_READY": "false",
+    "R2_FOLDER": "abuad-src-portal-staging"
+  }
+}

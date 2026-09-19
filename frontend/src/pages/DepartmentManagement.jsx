@@ -67,6 +67,98 @@ const slugify = (value) =>
 
 const EMPTY_FORM = { name: '', slug: '', description: '', category: 'OTHER' };
 
+const inputClassForField = (error) =>
+  `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
+    error
+      ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
+      : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633] dark:border-slate-700'
+  }`;
+
+/** Searchable/typeable picker for the fixed ticket-category vocabulary. */
+function CategoryPicker({ value, onChange, error }) {
+  const [query, setQuery] = useState(CATEGORIES[value]?.label ?? value ?? '');
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setQuery(CATEGORIES[value]?.label ?? value ?? '');
+  }, [value]);
+
+  const needle = query.trim().toLowerCase();
+  const matches = Object.entries(CATEGORIES).filter(([key, category]) =>
+    !needle || key.toLowerCase().includes(needle) || category.label.toLowerCase().includes(needle)
+  );
+
+  const choose = ([key, category]) => {
+    onChange(key);
+    setQuery(category.label);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <input
+        id="dept-category"
+        type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls="dept-category-options"
+        aria-invalid={Boolean(error)}
+        value={query}
+        onFocus={(event) => {
+          setOpen(true);
+          event.currentTarget.select();
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+          // A typed value must be explicitly chosen from the enum options.
+          onChange('');
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setQuery(CATEGORIES[value]?.label ?? value ?? '');
+            setOpen(false);
+          } else if (event.key === 'Enter' && matches.length > 0) {
+            event.preventDefault();
+            choose(matches[0]);
+          }
+        }}
+        onBlur={() => {
+          // Let an option's click handler run before the popup closes.
+          window.setTimeout(() => setOpen(false), 0);
+          setQuery(CATEGORIES[value]?.label ?? value ?? '');
+        }}
+        placeholder="Type to search categories"
+        autoComplete="off"
+        className={inputClassForField(error)}
+      />
+
+      {open && matches.length > 0 && (
+        <ul
+          id="dept-category-options"
+          role="listbox"
+          className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+        >
+          {matches.map((entry) => (
+            <li key={entry[0]} role="option" aria-selected={entry[0] === value}>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(entry)}
+                className="w-full rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {entry[1].label}
+                <span className="ml-2 text-xs text-slate-400">{entry[0]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function DepartmentSkeleton() {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -83,10 +175,9 @@ function DepartmentSkeleton() {
 /**
  * The staffing panel for one desk, expanded on demand.
  *
- * Collapsed by default and fetched only when opened. Eight desks would otherwise
- * mean eight staff requests on page load for information most visits do not need
- * — the counts in the header already answer "is this desk covered?", and this
- * panel answers "by whom".
+ * Collapsed by default. The shared staff directory is loaded once by the page,
+ * so opening a panel can show its current members immediately and staffing
+ * changes can update every panel without another cached request.
  *
  * `allStaff` is passed down rather than fetched here so the picker's options come
  * from one request shared by every desk on the page.
@@ -94,22 +185,10 @@ function DepartmentSkeleton() {
 function StaffPanel({ department, allStaff, onChanged }) {
   const toast = useToast();
 
-  const [staff, setStaff] = useState(null);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    departmentApi
-      .deskStaff(department.id, { signal: controller.signal })
-      .then((data) => setStaff(data.staff))
-      .catch((err) => {
-        if (err.name !== 'AbortError') setStaff([]);
-      });
-
-    return () => controller.abort();
-  }, [department.id]);
+  const staff = (allStaff ?? []).filter((member) => member.srcDepartmentId === department.id);
 
   /*
    * Only people who are not already on a desk, plus anyone on *this* desk (who
@@ -127,10 +206,9 @@ function StaffPanel({ department, allStaff, onChanged }) {
     setBusy(true);
     try {
       const result = await departmentApi.addStaff(department.id, selected);
-      setStaff((prev) => [...(prev ?? []), result.staff]);
       setSelected('');
       toast.success(result.message);
-      onChanged?.();
+      onChanged?.({ action: 'added', department, member: result.staff });
     } catch (err) {
       toast.error(err.displayMessage ?? err.message);
     } finally {
@@ -142,7 +220,6 @@ function StaffPanel({ department, allStaff, onChanged }) {
     setBusy(true);
     try {
       const result = await departmentApi.removeStaff(department.id, member.id);
-      setStaff((prev) => (prev ?? []).filter((m) => m.id !== member.id));
       toast.success(result.message);
 
       // Said out loud rather than handled silently: their existing assignments
@@ -153,7 +230,7 @@ function StaffPanel({ department, allStaff, onChanged }) {
         );
       }
 
-      onChanged?.();
+      onChanged?.({ action: 'removed', department, member });
     } catch (err) {
       toast.error(err.displayMessage ?? err.message);
     } finally {
@@ -163,40 +240,33 @@ function StaffPanel({ department, allStaff, onChanged }) {
 
   return (
     <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-      {staff === null ? (
-        <div className="space-y-2" role="status" aria-label="Loading staff">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-4 w-48" />
-        </div>
+      {staff.length === 0 ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          No SRC reps are assigned to this desk yet.
+        </p>
       ) : (
-        <>
-          {staff.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Nobody staffs this desk yet.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {staff.map((member) => (
-                <li key={member.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2 text-sm">
-                    <UserName user={member} className="text-slate-800 dark:text-slate-100" />
-                    <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[0.7rem] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      {roleLabel(member.role)}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => remove(member)}
-                    disabled={busy}
-                    className="flex min-h-9 shrink-0 items-center gap-1 text-xs font-medium text-red-700 hover:underline disabled:opacity-50 dark:text-red-400"
-                  >
-                    <UserMinus size={13} />
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+        <ul className="space-y-1.5">
+          {staff.map((member) => (
+            <li key={member.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <UserName user={member} className="text-slate-800 dark:text-slate-100" />
+                <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[0.7rem] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {roleLabel(member.role)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => remove(member)}
+                disabled={busy}
+                className="flex min-h-9 shrink-0 items-center gap-1 text-xs font-medium text-red-700 hover:underline disabled:opacity-50 dark:text-red-400"
+              >
+                <UserMinus size={13} />
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <div className="min-w-[12rem] flex-1">
@@ -237,12 +307,10 @@ function StaffPanel({ department, allStaff, onChanged }) {
 
           {assignable.length === 0 && (allStaff ?? []).length > 0 && (
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Everyone with a staff role already staffs a desk. Remove them from their current desk
+              All SRC reps are already assigned to a desk. Remove them from their current desk
               first, or promote another account in User management.
             </p>
           )}
-        </>
-      )}
     </div>
   );
 }
@@ -384,6 +452,28 @@ export default function DepartmentManagement() {
     }
   };
 
+  const handleStaffChanged = ({ action, department, member }) => {
+    const added = action === 'added';
+    setAllStaff((prev) =>
+      prev.map((candidate) =>
+        candidate.id === member.id
+          ? {
+              ...candidate,
+              srcDepartmentId: added ? department.id : null,
+              srcDepartment: added ? { id: department.id, name: department.name } : null,
+            }
+          : candidate
+      )
+    );
+    setDepartments((prev) =>
+      prev.map((candidate) =>
+        candidate.id === department.id
+          ? { ...candidate, staffCount: Math.max(0, candidate.staffCount + (added ? 1 : -1)) }
+          : candidate
+      )
+    );
+  };
+
   const inputClass = (field) =>
     `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
       fieldErrors[field]
@@ -442,18 +532,14 @@ export default function DepartmentManagement() {
             >
               Category <span className="text-red-500">*</span>
             </label>
-            <select
-              id="dept-category"
+            <CategoryPicker
               value={form.category}
-              onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-              className={inputClass('category')}
-            >
-              {Object.entries(CATEGORIES).map(([value, { label }]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              onChange={(category) => setForm((p) => ({ ...p, category }))}
+              error={fieldErrors.category}
+            />
+            {fieldErrors.category && (
+              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors.category}</p>
+            )}
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Applied to every report sent here.
             </p>
@@ -600,7 +686,7 @@ export default function DepartmentManagement() {
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1">
                       <Users size={12} />
-                      {dept.staffCount} staff
+                       {dept.staffCount} SRC rep{dept.staffCount === 1 ? '' : 's'}
                     </span>
                     <span aria-hidden="true">·</span>
                     <code className="font-mono">{dept.slug}</code>
@@ -615,7 +701,7 @@ export default function DepartmentManagement() {
                     className="flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     <Users size={13} />
-                    Staff ({dept.staffCount})
+                     SRC Reps ({dept.staffCount})
                     <ChevronDown
                       size={13}
                       className={`transition-transform ${expanded === dept.id ? 'rotate-180' : ''}`}
@@ -649,13 +735,11 @@ export default function DepartmentManagement() {
               {/* Mounted only when expanded, so its request is made on demand
                   rather than eight times on page load. */}
               {expanded === dept.id && (
-                <StaffPanel
-                  department={dept}
-                  allStaff={allStaff}
-                  // Refreshes the header counts and the shared picker options,
-                  // both of which the change just invalidated.
-                  onChanged={() => load()}
-                />
+                  <StaffPanel
+                    department={dept}
+                    allStaff={allStaff}
+                    onChanged={handleStaffChanged}
+                  />
               )}
             </li>
           ))}

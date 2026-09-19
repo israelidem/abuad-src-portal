@@ -128,7 +128,7 @@ function EmergencyControls() {
                 />
                 <Stat label="Cached sessions" value={data.state.cachedSessions.size} />
                 <Stat label="Active accounts" value={data.population.activeAccounts} />
-                <Stat label="Staff accounts" value={data.population.staffAccounts} />
+                  <Stat label="SRC rep accounts" value={data.population.staffAccounts} />
                 <Stat
                   label="Can restore access"
                   value={data.population.accountsAbleToRestoreAccess}

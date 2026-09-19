@@ -266,10 +266,10 @@ export const evaluateComment = async (body, { terms: override = null } = {}) => 
       moderationReason: verdict.reason,
       moderationCategories: verdict.categories,
       moderationSeverity: verdict.severity,
-      // Hide only what the engine judged severe enough to warrant it.
-      // Queueing without hiding is the default so a false positive does
-      // not censor a legitimate complaint while it waits for review.
-      isHidden: verdict.hidden,
+      // Every flagged comment is hidden while it is pending review. A flagged
+      // comment must never remain readable to other students while it waits
+      // for a moderator, regardless of the detector's severity classification.
+      isHidden: true,
       flaggedAt: new Date(),
     },
     verdict,

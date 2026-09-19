@@ -1,7 +1,7 @@
 /**
  * Staff-only ticket controls: status, assignment, department, flagging.
  *
- * Rendered for REP/ADMIN only. The API re-checks the role on every
+ * Rendered for ADMIN/SUPER_ADMIN/DEV only. The API re-checks the role on every
  * request, so this is a convenience layer rather than a security one.
  *
  * Status changes require a note, which becomes the audit trail entry —
@@ -79,6 +79,22 @@ export default function StaffControls({ ticket, onUpdated }) {
     return () => controller.abort();
   }, []);
 
+  // Keep the current assignee selectable even if their role or active status
+  // changed after the staff directory was loaded. Without this, a saved ticket
+  // rendered a blank picker and a second save could unintentionally unassign it.
+  const assigneeOptions = staff.some((member) => member.id === ticket.assignedToId)
+    ? staff
+    : ticket.assignedTo
+      ? [
+          {
+            ...ticket.assignedTo,
+            id: ticket.assignedToId,
+            assignedOpen: 0,
+          },
+          ...staff,
+        ]
+      : staff;
+
   // Re-sync when the parent reloads the ticket, otherwise the controls
   // keep showing stale values after a successful save.
   //
@@ -119,25 +135,29 @@ export default function StaffControls({ ticket, onUpdated }) {
        * person's queue; the reverse ordering would leave a resolved ticket
        * assigned to nobody, which is harder to notice.
        */
+      let updatedTicket = null;
       if (assigneeChanged) {
-        await ticketApi.assign(ticket.id, assignedToId || null);
+        const result = await ticketApi.assign(ticket.id, assignedToId || null);
+        updatedTicket = result.ticket;
       }
 
       if (statusChanged) {
         // One request carries the status, the note and the re-route
-        await ticketApi.setStatus(
+        const result = await ticketApi.setStatus(
           ticket.id,
           status,
           note || undefined,
           deptChanged ? departmentId || null : undefined
         );
+        updatedTicket = result.ticket;
       } else if (deptChanged) {
-        await ticketApi.update(ticket.id, { departmentId: departmentId || null });
+        const result = await ticketApi.update(ticket.id, { departmentId: departmentId || null });
+        updatedTicket = result.ticket;
       }
 
       toast.success('Ticket updated.');
       setNote('');
-      onUpdated?.();
+      onUpdated?.(updatedTicket);
     } catch (err) {
       // Don't reset the selects here. The status request is atomic, so on
       // failure nothing it covers changed and the current selection is still
@@ -160,9 +180,9 @@ export default function StaffControls({ ticket, onUpdated }) {
 
     setSaving(true);
     try {
-      await ticketApi.assign(ticket.id, user.id);
+      const result = await ticketApi.assign(ticket.id, user.id);
       toast.success('Assigned to you.');
-      onUpdated?.();
+      onUpdated?.(result.ticket);
     } catch (err) {
       toast.error(err.displayMessage ?? err.message);
     } finally {
@@ -251,7 +271,7 @@ export default function StaffControls({ ticket, onUpdated }) {
             className={selectClass}
           >
             <option value="">Nobody</option>
-            {staff.map((member) => (
+            {assigneeOptions.map((member) => (
               <option key={member.id} value={member.id}>
                 {/* The open count is the number that matters when routing:
                     handing a fifth report to somebody already holding four is
@@ -264,7 +284,7 @@ export default function StaffControls({ ticket, onUpdated }) {
           </select>
           {staff.length === 0 && (
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              No staff list available. Reports can still be assigned to you with the button below.
+              No SRC rep list available. Reports can still be assigned to you with the button below.
             </p>
           )}
         </div>

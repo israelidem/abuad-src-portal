@@ -129,6 +129,83 @@ the warning that actually mattered. The comment no longer repeats the pattern.
 
 ## Backend — Render (unchanged)
 
+### Current live deployment status (verified 2026-09-19)
+
+The frontend Static Assets Worker is live at:
+
+```text
+https://abuad-src-web.abuad-lss-v2.workers.dev
+```
+
+Verified live:
+
+- `/` -> `200` HTML
+- `/login` -> `200` SPA HTML
+- `/tickets` -> `200` SPA HTML
+- `/sw.js` -> `200` JavaScript
+- `/assets/*` -> `200` immutable static assets
+- security headers are present, including report-only CSP, HSTS and `nosniff`
+
+The deployed frontend was built with the existing Render API origin:
+
+```text
+VITE_API_URL=https://abuad-src-portal-backend.onrender.com
+```
+
+However, that Render hostname currently returns `404` for all tested paths:
+
+- `/`
+- `/health`
+- `/api/departments`
+- CORS preflight requests
+
+Therefore the Cloudflare frontend is live as static hosting but is **not currently
+functional end-to-end**. Do not point students at it as the primary site until the
+Render API URL is corrected or the Express backend is restored. A 404 from the API
+origin is an upstream deployment/hostname problem, not a frontend Worker problem.
+
+Check Render before changing `VITE_API_URL`:
+
+1. Open the Render dashboard and select the `abuad-src-portal-backend` service.
+2. Copy the service's current **Live URL** exactly. Do not infer it from the
+   service name; Render URLs can change after a service rename or recreation.
+3. Open `<live-url>/health` in a browser or run `curl -i <live-url>/health`.
+4. Continue only when it returns HTTP `200` with the API health JSON.
+5. Set that exact URL, without a trailing slash, as `VITE_API_URL` in Cloudflare's
+   frontend production build variables.
+6. Redeploy the frontend Worker and repeat the `/`, `/login`, `/tickets` and API
+   smoke tests.
+
+### Backend Worker status
+
+Cloudflare authentication is configured locally and a health-only staging probe is
+deployed at:
+
+```text
+https://abuad-src-api-staging.abuad-lss-v2.workers.dev
+```
+
+Verified behavior:
+
+- `/health` -> `200` with `service: abuad-src-api-staging-health-probe`
+- `/` -> `501` by design
+- `/api/auth/me` -> `501` by design
+
+This is **not the API migration**. `backend/worker/index.js` is still a scaffold
+that intentionally returns `501` for unported API paths. Do not set
+`VITE_API_URL` to this staging probe. Doing so would make the frontend load while
+every real API request fails.
+
+Cloudflare R2 is also not enabled for the account yet (`wrangler r2 bucket list`
+returns API error `10042`). Hyperdrive exists, and the existing KV namespace
+`JWKS_CACHE` exists, but production backend deployment remains blocked until:
+
+- the Prisma/Hyperdrive compatibility work is completed;
+- the Hono API handlers are ported and response-diffed;
+- R2 is enabled and the private bucket is created;
+- the remaining Worker bindings and secrets are configured;
+- the API staging Worker passes endpoint and security validation.
+
 `render.yaml` is the source of truth. Note that several variables are declared and
 deliberately left unset:
 

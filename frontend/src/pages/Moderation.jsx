@@ -140,7 +140,7 @@ export default function Moderation() {
       </h1>
       <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
         {view === 'reports' &&
-          'Reports flagged by staff. Clear the flag if it was raised in error, or remove the report if it breaks the rules.'}
+           'Reports flagged by SRC reps. Clear the flag if it was raised in error, or remove the report if it breaks the rules.'}
         {view === 'comments' &&
           'Comments the automatic filter stopped. The filter is not infallible — approve anything it caught by mistake.'}
         {view === 'words' && 'Words and phrases the filter blocks, in addition to the built-in list.'}

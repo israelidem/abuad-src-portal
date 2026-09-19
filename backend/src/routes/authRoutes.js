@@ -15,7 +15,7 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { requireAuth } from '../middleware/auth.js';
-import { authLimiter, emailCheckLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, emailCheckLimiter, accountDeletionLimiter } from '../middleware/rateLimiter.js';
 
 import { validateBody } from '../middleware/validate.js';
 import { checkEmailDomain, isApprovedDomain } from '../services/domainPolicy.js';
@@ -27,7 +27,9 @@ import {
   updateProfileSchema,
   checkEmailSchema,
   resendVerificationSchema,
+  deleteAccountSchema,
 } from '../validators/authSchemas.js';
+import { recordAudit } from '../services/auditService.js';
 
 const router = express.Router();
 
@@ -380,6 +382,76 @@ router.patch(
     invalidateUser(req.user.id);
 
     res.json({ profile: updated, message: 'Profile updated.' });
+  })
+);
+
+/**
+ * DELETE /api/auth/me
+ *
+ * Students may permanently close their own account. Historical tickets,
+ * comments and audit rows remain useful, but the profile is converted into a
+ * de-identified inactive tombstone before the Supabase auth identity is
+ * removed. The auth FK is intentionally removed by migration 16 because a
+ * retained tombstone must outlive its auth.users row.
+ */
+router.delete(
+  '/me',
+  requireAuth,
+  accountDeletionLimiter,
+  validateBody(deleteAccountSchema),
+  asyncHandler(async (req, res) => {
+    if (req.user.role !== 'STUDENT') {
+      throw new ApiError(403, 'Only student accounts can be deleted here. Contact an administrator to retire an SRC rep account.');
+    }
+
+    const userId = req.user.id;
+    const anonymisedEmail = `deleted+${userId}@invalid.local`;
+
+    // Record the action before anonymising the actor. This row remains the
+    // minimum trace that the account owner initiated deletion.
+    await recordAudit(req, 'account.self_delete_requested', 'Profile', userId, {
+      retainedAs: 'Deleted account',
+    });
+
+    await prisma.$transaction(async (tx) => {
+      // Remove account-owned derivative data. Reports, comments, moderation
+      // history, ticket events and audit rows are deliberately retained.
+      await tx.ticketVote.deleteMany({ where: { userId } });
+      await tx.ticketRating.deleteMany({ where: { userId } });
+      await tx.notification.deleteMany({ where: { userId } });
+      await tx.pushSubscription.deleteMany({ where: { userId } });
+      await tx.pollVote.deleteMany({ where: { userId } });
+      await tx.savedView.deleteMany({ where: { userId } });
+      await tx.portalRating.deleteMany({ where: { userId } });
+      await tx.portalFeedback.updateMany({ where: { userId }, data: { userId: null } });
+
+      await tx.profile.update({
+        where: { id: userId },
+        data: {
+          email: anonymisedEmail,
+          fullName: 'Deleted account',
+          matricNumber: null,
+          faculty: null,
+          department: null,
+          avatarUrl: null,
+          role: 'STUDENT',
+          isActive: false,
+          emailVerifiedDomain: false,
+          srcDepartmentId: null,
+        },
+      });
+    });
+
+    // The inactive profile already blocks API access. Removing the auth row
+    // additionally prevents future sign-in and refresh-token recovery.
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (error) {
+      req.log.error('auth.delete_user_failed', { userId, message: error.message });
+      throw new ApiError(502, 'Your account was deactivated, but final authentication cleanup failed. Contact support.');
+    }
+
+    invalidateUser(userId);
+    res.json({ message: 'Your account has been permanently deleted.' });
   })
 );
 

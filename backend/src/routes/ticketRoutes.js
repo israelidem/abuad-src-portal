@@ -45,6 +45,7 @@ import {
   reopenTicketSchema,
 } from '../validators/ticketSchemas.js';
 import { isClaimableUploadPath } from '../services/cloudinaryService.js';
+import { isAdminRole } from '../config/roles.js';
 import {
   calculateDueDate,
   assertValidTransition,
@@ -422,7 +423,7 @@ router.patch(
     // not be able to send it to a department of their choosing.
     if ('departmentId' in data) {
       if (!isStaffUser(req.user)) {
-        throw new ApiError(403, 'Only SRC staff can route a ticket to a department.');
+        throw new ApiError(403, 'Only SRC reps can route a ticket to a department.');
       }
       if (data.departmentId) {
         const dept = await prisma.department.findUnique({ where: { id: data.departmentId } });
@@ -444,7 +445,7 @@ router.patch(
 router.patch(
   '/:id/status',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   validateParams(ticketIdParamSchema),
   validateBody(updateTicketStatusSchema),
   asyncHandler(async (req, res) => {
@@ -540,7 +541,7 @@ router.patch(
 router.patch(
   '/:id/assign',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   validateParams(ticketIdParamSchema),
   validateBody(assignTicketSchema),
   asyncHandler(async (req, res) => {
@@ -712,15 +713,19 @@ router.get(
           ? {}
           : {
               isInternal: false,
-              // Comments hidden by moderation are withheld from everyone
-              // except staff and the author. Filtered in the query rather
-              // than in JS so a hidden comment never leaves the database
-              // on a path where a later refactor might forget to drop it.
-              //
-              // The author still sees their own (with a "under review"
-              // marker from serialiseComment) — silently vanishing their
-              // words teaches nothing and generates support tickets.
-              ...(viewer ? { OR: [{ isHidden: false }, { authorId: viewer.id }] } : { isHidden: false }),
+               // Pending/rejected content is withheld from everyone except
+               // staff. The author gets only their own pending row so the
+               // client can explain that it is under review; rejected and
+               // resolved rows remain unavailable to the author as well.
+               ...(viewer
+                 ? {
+                     OR: [
+                       { moderationStatus: { notIn: ['PENDING', 'REJECTED', 'RESOLVED'] }, isHidden: false },
+                       { moderationStatus: 'APPROVED', isHidden: false },
+                        { authorId: viewer.id, moderationStatus: 'PENDING', isHidden: true },
+                     ],
+                   }
+                 : { moderationStatus: 'APPROVED', isHidden: false }),
             }),
       },
       include: { author: { select: authorSelect } },
@@ -736,7 +741,9 @@ router.get(
     const now = Date.now();
 
     res.json({
-      comments: comments.map((c) => serialiseComment(c, viewer, { now })),
+      comments: comments.map((c) =>
+        serialiseComment(c, viewer, { now, anonymousTicket: ticket.isAnonymous })
+      ),
       /**
        * Thread state, alongside the comments.
        *
@@ -795,7 +802,7 @@ router.post(
     // isInternal is staff-only regardless of what the client sends
     const staff = isStaffUser(req.user);
 
-    const isInternal = staff && req.body.isInternal === true;
+    const isInternal = isAdminRole(req.user) && req.body.isInternal === true;
 
     // Automatic moderation. Runs before the insert so the comment is
     // stored already carrying its verdict — there is no window in which a
@@ -817,15 +824,6 @@ router.post(
         },
         include: { author: { select: authorSelect } },
       });
-
-      // Internal notes stay off the public timeline
-      if (!isInternal) {
-        await recordEvent(tx, {
-          ticketId: ticket.id,
-          actorId: req.user.id,
-          type: 'COMMENTED',
-        });
-      }
 
       return created;
     });
@@ -1071,7 +1069,7 @@ router.delete(
       actorId: req.user.id,
       actorRole: req.user.role,
       action: MODERATION_ACTION.DELETED,
-      reason: isOwn ? 'Deleted by author within the edit window.' : 'Removed by staff.',
+      reason: isOwn ? 'Deleted by author within the edit window.' : 'Removed by an SRC rep.',
       fromStatus: comment.moderationStatus ?? null,
       toStatus: comment.moderationStatus ?? null,
     });
@@ -1304,7 +1302,7 @@ router.patch(
 
     const isOwner = ticket.authorId === req.user.id;
     if (!isOwner && !isStaffUser(req.user)) {
-      throw new ApiError(403, 'Only the reporter or SRC staff can reopen this.');
+      throw new ApiError(403, 'Only the reporter or an SRC rep can reopen this.');
     }
 
     if (!['RESOLVED', 'CLOSED'].includes(ticket.status)) {

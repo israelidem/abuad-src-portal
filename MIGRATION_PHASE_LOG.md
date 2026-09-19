@@ -49,6 +49,69 @@ the production database.
 
 ---
 
+# Live deployment verification — 2026-09-19
+
+## Frontend Static Assets Worker — DEPLOYED
+
+Production Worker URL:
+
+```text
+https://abuad-src-web.abuad-lss-v2.workers.dev
+```
+
+Verified:
+
+| URL | Result |
+|---|---|
+| `/` | 200 HTML |
+| `/login` | 200 SPA fallback |
+| `/tickets` | 200 SPA fallback |
+| `/sw.js` | 200 JavaScript, revalidation cache policy |
+| `/assets/*` | 200 immutable assets |
+| Report-only CSP | Present |
+| HSTS / nosniff | Present |
+
+The frontend build embeds the existing Render API origin. It is **not functional
+end-to-end yet** because that Render hostname currently returns 404 for `/`,
+`/health`, `/api/departments` and CORS preflight requests. The next action is to
+copy the actual current Live URL from the Render dashboard, verify its `/health`
+response, update the Cloudflare build variable `VITE_API_URL`, and redeploy the
+frontend.
+
+## Backend health-only staging probe — DEPLOYED
+
+```text
+https://abuad-src-api-staging.abuad-lss-v2.workers.dev
+```
+
+This is intentionally **not the API migration**. It is a standalone deployment
+probe that has no backend imports and proves the Worker account can deploy and
+serve a script:
+
+| URL | Result |
+|---|---|
+| `/health` | 200, `abuad-src-api-staging-health-probe` |
+| `/` | 501 by design |
+| `/api/auth/me` | 501 by design |
+
+`backend/worker/index.js` remains an API scaffold that returns 501 for unported
+paths. It must not receive frontend traffic.
+
+## Current Cloudflare resource state
+
+- Cloudflare authentication works locally for account `fcd6fea1a2812e89c40439f7d04fc879`.
+- Hyperdrive exists: `abuad-src-api`, ID `2da225c75e4e420490f7c27bd5138c60`.
+- KV exists: `JWKS_CACHE`, ID `abbc9f6791b4411db45fba684c4d4ecc`.
+- R2 is **not enabled**. `wrangler r2 bucket list` returns API error `10042`.
+- No production backend Worker has been deployed.
+
+The local `wrangler.staging.jsonc` was added specifically for the health-only
+probe so Wrangler does not warn about environment bindings that are not inherited.
+The full `backend/worker/wrangler.jsonc` still contains intentional placeholder
+IDs and is not ready for a real API deployment.
+
+---
+
 # Phase 0 — Pre-migration safety and baseline
 
 ## 0.1 Migration branch — DONE

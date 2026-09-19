@@ -100,9 +100,21 @@ export const SETTINGS = {
     default: 'ABUAD SRC Portal',
     max: 80,
     label: 'Portal name',
-    help: 'Shown in the browser tab and on the sign-in screen.',
+    help: 'Shown in the browser tab, header, maintenance screen and sign-in screen.',
     public: true, // the login screen renders it before anyone has a token
-    enforcedBy: 'frontend/src/pages/Login.jsx, frontend/index.html',
+    enforcedBy: 'frontend/src/components/Layout.jsx, frontend/src/components/Logo.jsx, frontend/src/App.jsx',
+  },
+
+  portalDescription: {
+    group: 'general',
+    type: 'text',
+    default:
+      "Report campus issues to the Students' Representative Council and track how they're resolved.",
+    max: 240,
+    label: 'Portal description',
+    help: 'Shown in the maintenance screen and page metadata as a short explanation of the portal.',
+    public: true,
+    enforcedBy: 'frontend/src/components/MaintenanceScreen.jsx, frontend/src/App.jsx',
   },
 
   supportEmail: {
@@ -251,7 +263,7 @@ export const SETTINGS = {
     // Fail open. Defaulting this on would wall off the portal on a blip.
     default: false,
     label: 'Maintenance mode',
-    help: 'Students can read but not submit. Staff keep working so they can verify the change.',
+     help: 'Students can read but not submit. SRC reps keep working so they can verify the change.',
     public: true, // every client renders the banner, signed in or not
     enforcedBy: 'backend/src/middleware/maintenance.js',
   },

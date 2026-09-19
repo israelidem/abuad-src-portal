@@ -166,6 +166,14 @@ export const authLimiter = build({
   keyGenerator: ipOnlyKey,
 });
 
+/** Account deletion is rare and irreversible; limit repeated destructive calls. */
+export const accountDeletionLimiter = build({
+  name: 'auth.delete-account',
+  windowMs: 60 * 60 * 1000,
+  limit: 3,
+  message: 'Too many account deletion attempts. Please try again later.',
+});
+
 /**
  * Email availability checks.
  *

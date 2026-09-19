@@ -17,8 +17,11 @@
  * Steps target `data-tour="…"` attributes, so a step and its target are linked by
  * a name rather than by a CSS selector that a class change would break. A step
  * whose target is absent for the current viewer — the admin nav for a student,
- * anything hidden at mobile widths — is dropped when the tour is built, so nobody
- * is shown a highlight over empty space or told about a control they do not have.
+ * anything hidden at the current viewport — is dropped when the tour is built,
+ * so nobody is shown a highlight over empty space or told about a control they
+ * do not have. Mobile navigation is a deliberate exception: its menu steps are
+ * retained until the hamburger opens, because the menu is the thing the tour is
+ * teaching.
  *
  * WHY IT IS DEFERRED, AND WHY IT DOES NOT BLOCK ANYTHING
  * ------------------------------------------------------------
@@ -78,8 +81,57 @@ const STEPS = [
   },
 ];
 
+const MOBILE_STEPS = [
+  {
+    target: 'mobile-menu',
+    title: 'Open the menu',
+    body: 'Tap the menu button to open navigation. The tour will continue through the links inside it.',
+  },
+  {
+    target: 'mobile-nav-report',
+    title: 'Report an issue',
+    body: 'Start here. Describe what is wrong, add a photo, and choose which SRC desk should handle it. You can submit anonymously if you would rather not be named.',
+  },
+  {
+    target: 'mobile-nav-issues',
+    title: 'The issue board',
+    body: 'Browse public reports, with the most upvoted first. Upvote an existing report when it describes the same problem.',
+  },
+  {
+    target: 'mobile-nav-dashboard',
+    title: 'Your dashboard',
+    body: 'Check your own reports and where each one has got to.',
+  },
+  {
+    target: 'mobile-notification-bell',
+    title: 'Updates arrive here',
+    body: 'The notification bell shows replies, status changes, and resolutions. It stays beside the menu so you can check it quickly.',
+  },
+  {
+    target: 'mobile-nav-feedback',
+    title: 'Portal feedback',
+    body: 'Use Feedback to report a fault in the website itself. This reaches whoever maintains the portal, rather than the SRC casework queue.',
+  },
+  {
+    target: 'mobile-nav-admin',
+    audience: 'staff',
+    title: 'Representative tools',
+    body: 'Admin tools appear in this section for SRC reps and administrators. What appears depends on your role.',
+  },
+];
+
 /** Finds a step's element, or null. */
 const findTarget = (name) => document.querySelector(`[data-tour="${name}"]`);
+
+/** A matching selector is not enough: desktop links remain in the DOM at mobile widths. */
+const isVisible = (element) => {
+  if (!element || !element.isConnected) return false;
+  const style = window.getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  return style.display !== 'none' && style.visibility !== 'hidden' && box.width > 0 && box.height > 0;
+};
+
+const isMobileViewport = () => window.matchMedia('(max-width: 767px)').matches;
 
 export default function OnboardingTour() {
   const { isAuthenticated, isStaff, profile } = useAuth();
@@ -87,6 +139,7 @@ export default function OnboardingTour() {
   const [steps, setSteps] = useState(null);
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState(null);
+  const [mobile, setMobile] = useState(() => isMobileViewport());
 
   const dialogRef = useRef(null);
   const startedRef = useRef(false);
@@ -109,25 +162,40 @@ export default function OnboardingTour() {
    * this does not trigger a cascading render on mount.
    */
   useEffect(() => {
-    if (!isAuthenticated || startedRef.current || hasSeenTour()) return undefined;
+    const updateViewport = () => setMobile(isMobileViewport());
+    window.addEventListener('resize', updateViewport);
+
+    if (!isAuthenticated || startedRef.current || hasSeenTour()) {
+      return () => window.removeEventListener('resize', updateViewport);
+    }
 
     let cancelled = false;
     const deadline = Date.now() + TARGET_TIMEOUT_MS;
+    const source = mobile ? MOBILE_STEPS : STEPS;
 
     const poll = window.setInterval(() => {
       if (cancelled) return;
 
       const applicable = STEPS.filter((step) => {
         if (step.audience === 'staff' && !isStaff) return false;
-        return Boolean(findTarget(step.target));
+        return isVisible(findTarget(step.target));
+      });
+
+      const mobileMenu = mobile && isVisible(findTarget('mobile-menu'));
+      const mobileApplicable = source.filter((step) => {
+        if (step.audience === 'staff' && !isStaff) return false;
+        if (step.target === 'mobile-menu') return mobileMenu;
+        // Keep menu destinations in the sequence until the menu is opened.
+        return true;
       });
 
       // At least two steps, or it is not a tour — a single highlighted button is
       // noise rather than an introduction.
-      if (applicable.length >= 2) {
+      if ((mobile && mobileApplicable.length >= 2) || (!mobile && applicable.length >= 2)) {
         window.clearInterval(poll);
         startedRef.current = true;
-        setSteps(applicable);
+        setIndex(0);
+        setSteps(mobile ? mobileApplicable : applicable);
         return;
       }
 
@@ -141,10 +209,11 @@ export default function OnboardingTour() {
     return () => {
       cancelled = true;
       window.clearInterval(poll);
+      window.removeEventListener('resize', updateViewport);
     };
     // `profile` is a dependency because `isStaff` derives from it, and the
     // navigation this measures is not rendered until it arrives.
-  }, [isAuthenticated, isStaff, profile]);
+  }, [isAuthenticated, isStaff, mobile, profile]);
 
   const step = steps?.[index] ?? null;
 
@@ -157,14 +226,22 @@ export default function OnboardingTour() {
    * before being cleaned up. Here the terminal click simply ends the tour.
    */
   const next = useCallback(() => {
-    setIndex((current) => {
-      if (!steps || current + 1 >= steps.length) {
-        finish();
-        return current;
-      }
-      return current + 1;
-    });
-  }, [steps, finish]);
+    if (!steps) return;
+
+    // The first mobile step is intentionally interactive. If someone presses
+    // Next instead of tapping the highlighted button, open the same menu they
+    // were shown; the mutation observer below then advances to its first link.
+    if (mobile && step?.target === 'mobile-menu' && !isVisible(findTarget('mobile-nav-report'))) {
+      findTarget('mobile-menu')?.click();
+      return;
+    }
+
+    if (index + 1 >= steps.length) {
+      finish();
+      return;
+    }
+    setIndex((current) => current + 1);
+  }, [finish, index, mobile, step, steps]);
 
   /**
    * Measure the current target.
@@ -179,10 +256,25 @@ export default function OnboardingTour() {
     const measure = () => {
       const element = findTarget(step.target);
       if (!element) {
-        // Vanished mid-tour — a responsive breakpoint change, most likely.
-        // Skipping is better than highlighting nothing.
+        // A closed mobile menu is recoverable: open it and measure again when
+        // React inserts the menu targets. Other missing targets are skipped.
+        if (mobile && step.target.startsWith('mobile-nav-')) {
+          const menu = findTarget('mobile-menu');
+          if (menu?.getAttribute('aria-expanded') !== 'true') menu?.click();
+          return;
+        }
         setIndex((current) => current + 1);
         return;
+      }
+
+      if (!isVisible(element)) return;
+
+      // Long admin menus scroll inside the header rather than the page. Bring
+      // the current link into that scrollport before measuring, otherwise the
+      // ring can be mathematically correct but physically outside the viewport.
+      const boxBeforeScroll = element.getBoundingClientRect();
+      if (boxBeforeScroll.top < 12 || boxBeforeScroll.bottom > window.innerHeight - 12) {
+        element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
 
       const box = element.getBoundingClientRect();
@@ -193,11 +285,39 @@ export default function OnboardingTour() {
 
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
+    const observer = new MutationObserver(measure);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-expanded', 'class', 'style'],
+    });
     return () => {
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
+      observer.disconnect();
     };
-  }, [step]);
+  }, [mobile, step]);
+
+  // Once the hamburger has opened, move from the invitation to the first real
+  // destination. MutationObserver catches the menu being mounted without
+  // coupling the tour to Layout's private `menuOpen` state.
+  useEffect(() => {
+    if (!mobile || !steps || step?.target !== 'mobile-menu') return undefined;
+
+    const advanceWhenOpen = () => {
+      if (isVisible(findTarget('mobile-nav-report'))) setIndex(1);
+    };
+    const observer = new MutationObserver(advanceWhenOpen);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-expanded', 'class', 'style'],
+    });
+    advanceWhenOpen();
+    return () => observer.disconnect();
+  }, [mobile, step, steps]);
 
   // Focus the card so the tour is keyboard-operable from the moment it opens,
   // and so a screen reader announces it.
@@ -224,13 +344,20 @@ export default function OnboardingTour() {
    * clamped to the viewport. On a phone the nav items sit close to both edges,
    * which is exactly where an unclamped tooltip ends up off-screen.
    */
-  const CARD_WIDTH = 300;
+  const CARD_WIDTH = Math.min(300, Math.max(1, window.innerWidth - 24));
+  const CARD_MAX_HEIGHT = Math.min(320, Math.max(120, window.innerHeight - 24));
+  const CARD_ESTIMATED_HEIGHT = 190;
   const below = rect.top + rect.height + 12;
-  const preferBelow = below + 190 < window.innerHeight;
+  const above = rect.top - CARD_ESTIMATED_HEIGHT - 12;
+  const preferredTop = below + CARD_ESTIMATED_HEIGHT <= window.innerHeight - 12 ? below : above;
+  const top = Math.min(
+    Math.max(12, preferredTop),
+    Math.max(12, window.innerHeight - CARD_MAX_HEIGHT - 12)
+  );
 
   const cardStyle = {
     width: `${CARD_WIDTH}px`,
-    top: preferBelow ? `${below}px` : `${Math.max(12, rect.top - 200)}px`,
+    top: `${top}px`,
     left: `${Math.min(
       Math.max(12, rect.left + rect.width / 2 - CARD_WIDTH / 2),
       Math.max(12, window.innerWidth - CARD_WIDTH - 12)
@@ -284,7 +411,7 @@ export default function OnboardingTour() {
         aria-labelledby="tour-title"
         tabIndex={-1}
         style={cardStyle}
-        className="fixed z-[81] rounded-xl border border-slate-200 bg-white p-4 shadow-2xl focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+         className="fixed z-[81] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-2xl focus:outline-none dark:border-slate-700 dark:bg-slate-900"
       >
         <div className="flex items-start justify-between gap-2">
           <h2 id="tour-title" className="text-sm font-semibold text-slate-900 dark:text-white">

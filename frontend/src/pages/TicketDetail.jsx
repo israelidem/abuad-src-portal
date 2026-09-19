@@ -67,7 +67,7 @@ function RatingStars({ score }) {
 export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isStaff, isAdmin } = useAuth();
+  const { isAuthenticated, isStaff, isAdmin, user } = useAuth();
   const toast = useToast();
 
 
@@ -120,6 +120,18 @@ export default function TicketDetail() {
       }
     },
     [id, navigate]
+  );
+
+  const handleStaffUpdated = useCallback(
+    (updatedTicket) => {
+      // Apply the mutation response immediately, then refresh the timeline and
+      // comments in the background without hiding the updated assignment.
+      if (updatedTicket) {
+        setTicket((current) => (current ? { ...current, ...updatedTicket } : updatedTicket));
+      }
+      load();
+    },
+    [load]
   );
 
   useEffect(() => {
@@ -244,7 +256,7 @@ export default function TicketDetail() {
     }
   };
 
-  if (loading) return <FullPageSpinner label="Loading issue…" />;
+  if (loading && !ticket) return <FullPageSpinner label="Loading issue…" />;
 
 
   if (error) {
@@ -375,7 +387,7 @@ export default function TicketDetail() {
         </div>
       </article>
 
-      {isStaff && <StaffControls ticket={ticket} onUpdated={load} />}
+      {isAdmin && <StaffControls ticket={ticket} onUpdated={handleStaffUpdated} />}
 
       {/* Renders nothing unless you're the reporter and it's resolved —
           that check lives in the component, so no duplicate here. */}
@@ -507,7 +519,7 @@ export default function TicketDetail() {
                 {/* Moderation state was already being sent to a comment's
                     own author and never rendered, so a comment held for
                     review looked identical to one nobody had replied to. */}
-                {c.moderationStatus === 'PENDING' && (
+                 {c.moderationStatus === 'PENDING' && c.author?.id === user?.id && (
                   <Badge className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
                     Under review
                   </Badge>
@@ -525,7 +537,18 @@ export default function TicketDetail() {
               {/* `user-text` carries whitespace-pre-wrap plus
                   overflow-wrap:anywhere — a pasted URL used to widen the
                   page and take the whole layout off-centre with it. */}
-              <p className="user-text text-sm text-slate-700 dark:text-slate-300">{c.body}</p>
+              {c.moderationStatus === 'PENDING' && c.author?.id === user?.id ? (
+                <div className="relative rounded-md border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
+                  <p className="user-text text-sm text-slate-700 line-through decoration-amber-600/80 decoration-2 dark:text-slate-300">
+                    {c.body}
+                  </p>
+                  <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                    Flagged for review. This comment is temporarily unavailable to other users.
+                  </p>
+                </div>
+              ) : (
+                <p className="user-text text-sm text-slate-700 dark:text-slate-300">{c.body}</p>
+              )}
 
               {/* Delete, only while the server says the window is open —
                   `permissions.canDelete` and `deleteWindowMs` are both
@@ -629,7 +652,7 @@ export default function TicketDetail() {
             />
 
             <div className="flex items-center justify-between gap-3">
-              {isStaff ? (
+              {isAdmin ? (
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
                   <input
                     type="checkbox"
@@ -637,7 +660,7 @@ export default function TicketDetail() {
                     onChange={(e) => setInternal(e.target.checked)}
                     className="h-4 w-4 rounded border-slate-300 text-[#006633] focus:ring-[#006633] dark:border-slate-700"
                   />
-                  Internal note (staff only)
+                  Internal note (SRC reps only)
                 </label>
               ) : (
                 <span />
