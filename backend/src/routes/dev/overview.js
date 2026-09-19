@@ -121,7 +121,7 @@ router.get(
         level: 'warning',
         title: 'Maintenance mode is on',
         detail:
-          'Students can read but cannot submit or comment. Staff are unaffected. Turn it off from Emergency Controls.',
+          'Students can read but cannot submit or comment. SRC reps are unaffected. Turn it off from Emergency Controls.',
         tool: 'emergency',
       });
     }
@@ -158,7 +158,7 @@ router.get(
       alerts.push({
         level: 'info',
         title: `${overdueTickets} report(s) past their SLA due date`,
-        detail: 'Operational rather than technical, but it is the number staff will ask about.',
+        detail: 'Operational rather than technical, but it is the number SRC reps will ask about.',
         tool: 'report-inspector',
       });
     }

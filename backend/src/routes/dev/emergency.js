@@ -101,7 +101,7 @@ router.get(
           label: settings.maintenanceMode ? 'Turn maintenance mode off' : 'Turn maintenance mode on',
           phrase: settings.maintenanceMode ? PHRASES.maintenanceOff : PHRASES.maintenanceOn,
           currentlyOn: settings.maintenanceMode,
-          affects: `Every student (${activeUsers - staff} accounts). Staff keep working.`,
+           affects: `Every student (${activeUsers - staff} accounts). SRC reps keep working.`,
           consequence:
             'Students can read the portal but every write — new reports, comments, votes, ratings — is refused with 503. Reads stay open deliberately: a read-only portal during a migration is far more useful than a wall.',
           reversible: 'Immediately, by turning it off. Nothing is lost.',
@@ -196,7 +196,7 @@ router.post(
       maintenanceMode: settings.maintenanceMode,
       maintenanceMessage: settings.maintenanceMessage,
       effect: enabled
-        ? 'Students can read but not submit. Staff are unaffected. The banner appears on every page, including the sign-in screen.'
+         ? 'Students can read but not submit. SRC reps are unaffected. The banner appears on every page, including the sign-in screen.'
         : 'Submissions are open again.',
       note: 'Other instances pick this up within about 10 seconds, via the settings cache TTL.',
     });

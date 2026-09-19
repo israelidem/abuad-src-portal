@@ -15,6 +15,7 @@ import { prisma } from '../lib/prisma.js';
 // Needed by POST /users: account creation goes through Supabase Auth, the
 // same path public signup uses, so both produce identical auth records.
 import { supabaseAdmin } from '../lib/supabase.js';
+import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import {
@@ -114,6 +115,37 @@ router.patch(
         throw new ApiError(
           400,
           'Add at least one allowed domain before restricting signups, or nobody will be able to register.'
+        );
+      }
+    }
+
+    /**
+     * The same class of guard as the one above, for the same reason.
+     *
+     * Turning on email verification with no mail sender behind it creates
+     * accounts that can never confirm and can never sign in — and the symptom
+     * presents as a broken signup form, not as a missing SMTP configuration. It
+     * is one click in a UI intended for a student union executive rather than an
+     * engineer, and its blast radius is every future registration.
+     *
+     * `MAIL_SENDER_READY` is an operator assertion rather than a detected fact,
+     * because the verification mail is sent by Supabase Auth and custom SMTP is
+     * configured in the Supabase dashboard — there is no API this server can
+     * call to find out. See the comment on `env.mail` for why that is expressed
+     * as a flag instead of guessed at.
+     *
+     * Only the transition *into* the enabled state is checked. Turning it off is
+     * always allowed, whatever the environment says: the recovery path out of a
+     * lockout must never itself be gated.
+     */
+    if (req.body.requireEmailVerification === true && before.requireEmailVerification !== true) {
+      if (!env.mail.senderReady) {
+        throw new ApiError(
+          409,
+          'Email verification cannot be enabled yet: no mail sender is configured. ' +
+            'Configure custom SMTP in Supabase (Project Settings > Authentication > SMTP), ' +
+            'enable "Confirm email" there, then set MAIL_SENDER_READY=true on the API. ' +
+            'Until then new accounts would be created unable to sign in.'
         );
       }
     }
@@ -587,12 +619,15 @@ router.get(
     const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const since = new Date(Date.now() - days * 86_400_000);
 
+    const ticketWindow = { createdAt: { gte: since } };
+
     const [byStatus, byCategory, byUrgency, totals, resolved, ratings, topDepartments] =
       await Promise.all([
-        prisma.ticket.groupBy({ by: ['status'], _count: true }),
-        prisma.ticket.groupBy({ by: ['category'], _count: true, where: { createdAt: { gte: since } } }),
-        prisma.ticket.groupBy({ by: ['urgency'], _count: true, where: { createdAt: { gte: since } } }),
+        prisma.ticket.groupBy({ by: ['status'], _count: true, where: ticketWindow }),
+        prisma.ticket.groupBy({ by: ['category'], _count: true, where: ticketWindow }),
+        prisma.ticket.groupBy({ by: ['urgency'], _count: true, where: ticketWindow }),
         prisma.ticket.aggregate({
+          where: ticketWindow,
           _count: true,
           _sum: { upvoteCount: true, commentCount: true },
         }),
@@ -601,11 +636,15 @@ router.get(
           where: { resolvedAt: { not: null, gte: since } },
           select: { createdAt: true, resolvedAt: true, dueAt: true },
         }),
-        prisma.ticketRating.aggregate({ _avg: { score: true }, _count: true }),
+        prisma.ticketRating.aggregate({
+          where: { createdAt: { gte: since } },
+          _avg: { score: true },
+          _count: true,
+        }),
         prisma.ticket.groupBy({
           by: ['departmentId'],
           _count: true,
-          where: { departmentId: { not: null }, createdAt: { gte: since } },
+          where: { ...ticketWindow, departmentId: { not: null } },
           orderBy: { _count: { departmentId: 'desc' } },
           take: 5,
         }),
@@ -849,6 +888,9 @@ router.get(
 
     const where = {
       moderationStatus: status,
+      // APPROVED is a moderation outcome, not the default state of every
+      // ordinary comment. Only rows that entered the queue belong in this tab.
+      ...(status === MODERATION_STATUS.APPROVED ? { flaggedAt: { not: null } } : {}),
       ...(includeDeleted ? {} : { deletedAt: null }),
     };
 

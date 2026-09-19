@@ -526,17 +526,31 @@ export const serialiseTicket = (ticket, viewer = null, { hasVoted = null } = {})
 };
 
 /** Internal comments are stripped for anyone who isn't staff. */
-export const serialiseComment = (comment, viewer = null, { now = Date.now() } = {}) => {
+export const serialiseComment = (
+  comment,
+  viewer = null,
+  { now = Date.now(), anonymousTicket = false } = {}
+) => {
   if (!comment) return null;
 
   const viewerIsStaff = isStaff(viewer);
   const isOwnComment = viewer?.id === comment.authorId;
+  const moderationStatus = comment.moderationStatus ?? 'APPROVED';
+  const bodyVisible =
+    viewerIsStaff ||
+    (isOwnComment && moderationStatus === 'PENDING') ||
+    (moderationStatus === 'APPROVED' && comment.isHidden !== true);
+  const authorVisible = !anonymousTicket || viewerIsStaff || isOwnComment;
   const deleteWindowMs = commentDeleteWindowRemaining(comment, viewer, now);
 
   return {
     id: comment.id,
-    body: comment.body,
-    author: comment.author ?? null,
+    // A rejected/removed comment is not readable by its author. Pending
+    // comments remain readable only to their author so the UI can explain
+    // what happened; staff can read all states for moderation.
+    body: bodyVisible ? comment.body : null,
+    author: authorVisible ? comment.author ?? null : null,
+    isOwnComment,
     isInternal: comment.isInternal,
     isEdited: comment.isEdited,
     createdAt: comment.createdAt,
@@ -551,7 +565,7 @@ export const serialiseComment = (comment, viewer = null, { now = Date.now() } = 
     // for rewording past the filter.
     ...(viewerIsStaff
       ? {
-          moderationStatus: comment.moderationStatus ?? 'APPROVED',
+          moderationStatus,
           moderationReason: comment.moderationReason ?? null,
           moderationCategories: comment.moderationCategories ?? [],
           moderationSeverity: comment.moderationSeverity ?? null,
@@ -559,8 +573,8 @@ export const serialiseComment = (comment, viewer = null, { now = Date.now() } = 
           moderatedAt: comment.moderatedAt ?? null,
           flaggedAt: comment.flaggedAt ?? null,
         }
-      : isOwnComment && comment.moderationStatus && comment.moderationStatus !== 'APPROVED'
-        ? { moderationStatus: comment.moderationStatus, isHidden: comment.isHidden ?? false }
+      : isOwnComment && moderationStatus !== 'APPROVED'
+        ? { moderationStatus, isHidden: comment.isHidden ?? false }
         : {}),
 
     /**
@@ -763,7 +777,7 @@ export const buildWhere = (query, viewer) => {
     // applied on the way out by serialiseTicket, not by dropping the link.
     where.AND.push({ authorId: viewer.id });
   } else if (effectiveScope === 'assigned') {
-    if (!isStaff(viewer)) throw new ApiError(403, 'Only SRC staff have an assigned queue.');
+    if (!isStaff(viewer)) throw new ApiError(403, 'Only SRC reps have an assigned queue.');
     where.AND.push({ assignedToId: viewer.id });
   }
 

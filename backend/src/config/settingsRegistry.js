@@ -100,9 +100,21 @@ export const SETTINGS = {
     default: 'ABUAD SRC Portal',
     max: 80,
     label: 'Portal name',
-    help: 'Shown in the browser tab and on the sign-in screen.',
+    help: 'Shown in the browser tab, header, maintenance screen and sign-in screen.',
     public: true, // the login screen renders it before anyone has a token
-    enforcedBy: 'frontend/src/pages/Login.jsx, frontend/index.html',
+    enforcedBy: 'frontend/src/components/Layout.jsx, frontend/src/components/Logo.jsx, frontend/src/App.jsx',
+  },
+
+  portalDescription: {
+    group: 'general',
+    type: 'text',
+    default:
+      "Report campus issues to the Students' Representative Council and track how they're resolved.",
+    max: 240,
+    label: 'Portal description',
+    help: 'Shown in the maintenance screen and page metadata as a short explanation of the portal.',
+    public: true,
+    enforcedBy: 'frontend/src/components/MaintenanceScreen.jsx, frontend/src/App.jsx',
   },
 
   supportEmail: {
@@ -150,6 +162,36 @@ export const SETTINGS = {
     help: 'When on, students must supply a matric number to register.',
     public: true, // the signup form marks the field required
     enforcedBy: 'backend/src/routes/authRoutes.js',
+  },
+
+  requireEmailVerification: {
+    group: 'registration',
+    type: 'boolean',
+    /*
+     * Fail open, and here that is not merely conventional — it is the
+     * difference between a working portal and a locked one.
+     *
+     * Students at ABUAD use personal addresses rather than institutional ones,
+     * so there is no trusted domain and the portal has no mail sender
+     * configured. With this ON and no sender, every new account would be
+     * created unconfirmed and unable to sign in, and the symptom would look
+     * like a broken signup form rather than a missing SMTP configuration.
+     *
+     * OFF reproduces exactly what the portal does today: authRoutes passes
+     * `email_confirm: true` to Supabase, marking the address confirmed without
+     * sending anything.
+     */
+    default: false,
+    label: 'Require email verification',
+    help: 'When on, new accounts must confirm their email address before signing in. Needs a configured mail sender.',
+    /*
+     * Public because the signup page has to tell the student what will happen
+     * next — "check your inbox" versus "you are signed in" is a different
+     * screen, and getting it wrong looks like the form failed. Publishing the
+     * flag reveals nothing an attacker could not learn by registering once.
+     */
+    public: true,
+    enforcedBy: 'backend/src/routes/authRoutes.js, backend/src/routes/adminRoutes.js',
   },
 
   restrictSignupDomains: {
@@ -221,7 +263,7 @@ export const SETTINGS = {
     // Fail open. Defaulting this on would wall off the portal on a blip.
     default: false,
     label: 'Maintenance mode',
-    help: 'Students can read but not submit. Staff keep working so they can verify the change.',
+     help: 'Students can read but not submit. SRC reps keep working so they can verify the change.',
     public: true, // every client renders the banner, signed in or not
     enforcedBy: 'backend/src/middleware/maintenance.js',
   },

@@ -20,7 +20,7 @@ import {
   MODERATION_STATUS,
   _maxActiveAdminTerms,
 } from '../src/services/moderationService.js';
-import { warmPatternCache } from '../src/lib/textModeration.js';
+import { _patternCacheSize, warmPatternCache } from '../src/lib/textModeration.js';
 
 const TERMS = [
   { term: 'fuck', category: 'PROFANITY', severity: 'medium' },
@@ -161,27 +161,40 @@ test('STEADY STATE: a full-size word list scans a maximum-length comment within 
   // below; keep both.
   await evaluateComment(body, { terms });
 
-  const started = process.hrtime.bigint();
-  const runs = 20;
+  // Timed per-run and reduced to the MEDIAN, not the mean, and that choice is
+  // the whole robustness of this test.
+  //
+  // A mean over 20 runs is hostage to a single outlier: one GC pause or one
+  // scheduler stall on a busy runner drags the average past the budget while
+  // every actual scan was fast. node:test runs suites in parallel and the
+  // moderation suite is the most CPU-heavy one here, so that contention is not
+  // hypothetical — it is exactly what made this test flaky. The median ignores
+  // a handful of spikes, and a real latency regression raises every run rather
+  // than one, so it still trips the assertion. Same reasoning as the authCache
+  // flake fix: measure the invariant, not the runner's mood.
+  const runs = 21;
+  const timings = [];
   for (let i = 0; i < runs; i += 1) {
+    const started = process.hrtime.bigint();
     // eslint-disable-next-line no-await-in-loop
     await evaluateComment(body, { terms });
+    timings.push(Number(process.hrtime.bigint() - started) / 1e6);
   }
-  const meanMs = Number(process.hrtime.bigint() - started) / 1e6 / runs;
+  timings.sort((a, b) => a - b);
+  const medianMs = timings[Math.floor(timings.length / 2)];
 
-  // 25ms, not the 10ms the benchmark aims for. This runs on shared CI
-  // and on whatever laptop happens to be busy, and a flaky performance
-  // test gets deleted rather than investigated. The measured mean at this
-  // size was ~1-3ms, so 25ms still fails loudly if the cost regresses by
-  // an order of magnitude — which is the regression worth catching.
+  // 25ms, not the 10ms the benchmark aims for. The measured median at this size
+  // is ~1-3ms, so 25ms still fails loudly if the cost regresses by an order of
+  // magnitude — which is the regression worth catching — while surviving a
+  // loaded machine.
   assert.ok(
-    meanMs < 25,
-    `scanning a 2000-char comment against ${cap} terms took ${meanMs.toFixed(2)}ms on average; ` +
+    medianMs < 25,
+    `scanning a 2000-char comment against ${cap} terms took a median of ${medianMs.toFixed(2)}ms; ` +
       'the filter blocks the event loop, so this is a latency regression for every request'
   );
 });
 
-test('COLD PATH: warming the cache makes the first scan of a fresh term set cheap', async () => {
+test('COLD PATH: warming the cache populates the matcher cache used by the first scan', async () => {
   // The regression this test exists for: patterns compile lazily, at
   // ~29ms per term, and that cost landed inside comment submissions. The
   // steady-state test above cannot see it — it warms up first, which is
@@ -209,19 +222,18 @@ test('COLD PATH: warming the cache makes the first scan of a fresh term set chea
   );
   assert.equal(stats.skipped, 0, 'no term should fail to compile');
 
-  // Now the first scan. If warming works this is steady-state cost; if it
-  // silently warmed the wrong keys, this pays full compilation.
-  const started = process.hrtime.bigint();
-  await evaluateComment(body, { terms });
-  const firstMs = Number(process.hrtime.bigint() - started) / 1e6;
+  const warmedSize = _patternCacheSize();
 
-  // 60 terms would cost ~1700ms unwarmed (~29ms each, measured by
-  // scripts/experiment-pattern-shape.mjs). Threshold is deliberately far
-  // below that and far above steady state, so it distinguishes the two
-  // without being flaky on a shared runner.
-  assert.ok(
-    firstMs < 250,
-    `first scan after warm-up took ${firstMs.toFixed(1)}ms; unwarmed this would be ~1700ms, so ` +
-      'the warm-up is not populating the cache the matcher actually reads'
+  // Now the first scan. The previous version measured wall-clock latency here.
+  // That made the test flaky in the full suite: node:test runs files in parallel,
+  // and the moderation suite itself is CPU-heavy. The invariant we actually care
+  // about is structural and stronger: if warmPatternCache populated a different
+  // cache, the first scan grows this cache; if it populated the matcher cache,
+  // this scan adds no patterns.
+  await evaluateComment(body, { terms });
+  assert.equal(
+    _patternCacheSize(),
+    warmedSize,
+    'the first scan compiled new patterns; warm-up populated the wrong cache'
   );
 });

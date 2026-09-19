@@ -18,7 +18,7 @@
  */
 
 /** Bumped when the steps change materially, so an old completion does not suppress a new tour. */
-export const TOUR_VERSION = 1;
+export const TOUR_VERSION = 2;
 
 const SEEN_KEY = `abuad.tour.v${TOUR_VERSION}`;
 

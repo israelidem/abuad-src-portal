@@ -20,6 +20,7 @@ const {
   signParams,
   buildUploadSignature,
   isPublicIdWithinFolder,
+  isClaimableUploadPath,
   buildDeliveryUrl,
   ALLOWED_FORMATS,
   MAX_FILE_BYTES,
@@ -141,6 +142,153 @@ describe('isPublicIdWithinFolder', () => {
     assert.equal(isPublicIdWithinFolder(null, folder), false);
     assert.equal(isPublicIdWithinFolder(undefined, undefined), false);
     assert.equal(isPublicIdWithinFolder(123, folder), false);
+  });
+});
+
+/**
+ * The gap `isClaimableUploadPath` closes.
+ *
+ * `isPublicIdWithinFolder` above was tested and correct but had zero call
+ * sites, so `storagePath` arriving on POST /api/tickets and `screenshotPath` on
+ * POST /api/feedback were validated for shape only. These assertions are about
+ * the rule that is now actually enforced on those endpoints.
+ *
+ * The environment sets CLOUDINARY_CLOUD_NAME above; the folder root comes from
+ * config/env.js, so the literal below must match its default.
+ */
+describe('isClaimableUploadPath', () => {
+  const ROOT = 'abuad-src-portal';
+  const OWNER = 'user-1';
+  const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it('accepts the caller’s own ticket upload', () => {
+    const path = `${ROOT}/tickets/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'ticket' }), true);
+  });
+
+  it('accepts the caller’s own feedback screenshot', () => {
+    const path = `${ROOT}/feedback/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'feedback' }), true);
+  });
+
+  it('accepts an anonymous upload, whose owner is unknowable by design', () => {
+    const path = `${ROOT}/tickets/anon/${uuid}/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'ticket' }), true);
+  });
+
+  /** The IDOR case the whole function exists for. */
+  it("rejects another user's path", () => {
+    const path = `${ROOT}/tickets/u/user-2/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'ticket' }), false);
+  });
+
+  it('rejects a prefix collision on the user id', () => {
+    // 'user-11' starts with 'user-1' as a string but is a different account.
+    const path = `${ROOT}/tickets/u/user-11/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'ticket' }), false);
+  });
+
+  /**
+   * A ticket signature must not be redeemable as a feedback screenshot. The two
+   * have different audiences: a ticket image can be visible to other students,
+   * a feedback screenshot is only ever read by staff.
+   */
+  it('rejects a path from the wrong subfolder when a kind is given', () => {
+    const ticketPath = `${ROOT}/tickets/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(ticketPath, { ownerId: OWNER, kind: 'feedback' }), false);
+
+    const feedbackPath = `${ROOT}/feedback/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(feedbackPath, { ownerId: OWNER, kind: 'ticket' }), false);
+  });
+
+  /** The delete endpoint is handed a path without a purpose, so it omits kind. */
+  it('accepts either subfolder when no kind is given', () => {
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/u/${OWNER}/${uuid}`, { ownerId: OWNER }),
+      true
+    );
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/feedback/u/${OWNER}/${uuid}`, { ownerId: OWNER }),
+      true
+    );
+  });
+
+  it('rejects a path outside this deployment’s folder', () => {
+    const path = `some-other-app/tickets/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'ticket' }), false);
+  });
+
+  it('rejects path traversal', () => {
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/u/${OWNER}/../../../secret`, {
+        ownerId: OWNER,
+        kind: 'ticket',
+      }),
+      false
+    );
+  });
+
+  it('rejects a nested path under an authorised folder', () => {
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/u/${OWNER}/a/b`, { ownerId: OWNER, kind: 'ticket' }),
+      false
+    );
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/anon/${uuid}/a/b`, {
+        ownerId: OWNER,
+        kind: 'ticket',
+      }),
+      false
+    );
+  });
+
+  /**
+   * The anonymous segment is matched by shape because the real value is
+   * recorded nowhere. A loose match would let any folder name pass as
+   * anonymous, which would re-open the whole hole.
+   */
+  it('rejects an anonymous segment that is not a UUID', () => {
+    for (const segment of ['anyone', '../../etc', '0f8fad5b', `${uuid}x`]) {
+      assert.equal(
+        isClaimableUploadPath(`${ROOT}/tickets/anon/${segment}/${uuid}`, {
+          ownerId: OWNER,
+          kind: 'ticket',
+        }),
+        false,
+        `should reject anon segment: ${segment}`
+      );
+    }
+  });
+
+  it('rejects the authorised folder itself, with no object under it', () => {
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/u/${OWNER}`, { ownerId: OWNER, kind: 'ticket' }),
+      false
+    );
+  });
+
+  it('rejects an unknown kind rather than falling through to allow', () => {
+    const path = `${ROOT}/tickets/u/${OWNER}/${uuid}`;
+    assert.equal(isClaimableUploadPath(path, { ownerId: OWNER, kind: 'avatar' }), false);
+  });
+
+  it('rejects empty, missing and non-string input', () => {
+    assert.equal(isClaimableUploadPath('', { ownerId: OWNER }), false);
+    assert.equal(isClaimableUploadPath(null, { ownerId: OWNER }), false);
+    assert.equal(isClaimableUploadPath(undefined, { ownerId: OWNER }), false);
+    assert.equal(isClaimableUploadPath(123, { ownerId: OWNER }), false);
+    assert.equal(isClaimableUploadPath(`${ROOT}/tickets/u/${OWNER}/${uuid}`), false);
+  });
+
+  /**
+   * A missing owner must not make the owned branch pass. `u/undefined/...` is a
+   * path an attacker can write literally.
+   */
+  it('does not accept an owned path when no ownerId is supplied', () => {
+    assert.equal(
+      isClaimableUploadPath(`${ROOT}/tickets/u/undefined/${uuid}`, { kind: 'ticket' }),
+      false
+    );
   });
 });
 

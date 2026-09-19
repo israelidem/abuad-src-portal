@@ -82,20 +82,26 @@ const updateDepartmentSchema = departmentSchema.partial().refine(
 router.get(
   '/',
   /*
-   * Cacheable for a minute.
+   * Cacheable for five minutes.
    *
    * Departments are the closest thing this API has to static data — a desk is
    * created or retired a handful of times a year — and every page that offers the
-   * report form or a department filter re-fetches the identical list. A minute of
-   * `max-age` with five minutes of `stale-while-revalidate` makes repeat
-   * navigation instant while keeping a newly added desk visible quickly.
+   * report form or a department filter re-fetches the identical list.
+   *
+   * Raised from one minute to five during the caching review. The original window
+   * was chosen conservatively; the list genuinely changes on the order of once a
+   * term, and with fifteen minutes of `stale-while-revalidate` a newly added desk
+   * still appears on the next navigation rather than after the window. The reason
+   * to be conservative here would be a desk that must appear *immediately*, and
+   * there is no such flow — creating one is an admin action followed by telling
+   * people about it.
    *
    * `private` rather than `public` because the response differs for an admin:
    * `?includeInactive=true` returns retired desks. That variant carries a query
    * string, so it is a different cache key, and `Vary: Authorization` covers the
    * case of two accounts sharing one browser profile.
    */
-  cacheFor(60, { staleSeconds: 300 }),
+  cacheFor(300, { staleSeconds: 900 }),
   asyncHandler(async (req, res) => {
     const includeInactive = req.query.includeInactive === 'true';
 
@@ -175,7 +181,7 @@ router.get(
 router.get(
   '/staff',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   asyncHandler(async (_req, res) => {
     const staff = await prisma.profile.findMany({
       where: { role: { in: [...STAFF_ROLES] }, isActive: true },
@@ -213,7 +219,7 @@ router.get(
 router.get(
   '/:id/staff',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const department = await prisma.department.findUnique({
       where: { id: req.params.id },
@@ -274,17 +280,17 @@ router.post(
     if (!STAFF_ROLES.includes(member.role)) {
       throw new ApiError(
         400,
-        'Only SRC representatives and admins can staff a department. Change the account\u2019s role first.'
+        'Only SRC reps and admins can be assigned to a department. Change the account\u2019s role first.'
       );
     }
     if (!member.isActive) {
       throw new ApiError(
         400,
-        'That account is deactivated, so it cannot staff a desk. Reactivate it first.'
+        'That account is deactivated, so it cannot be assigned to a desk. Reactivate it first.'
       );
     }
     if (member.srcDepartmentId === department.id) {
-      throw new ApiError(409, `${member.fullName} already staffs ${department.name}.`);
+      throw new ApiError(409, `${member.fullName} is already assigned to ${department.name}.`);
     }
 
     const updated = await prisma.profile.update({
@@ -312,7 +318,7 @@ router.post(
 
     res.status(201).json({
       staff: updated,
-      message: `${member.fullName} now staffs ${department.name}.`,
+      message: `${member.fullName} is now assigned to ${department.name}.`,
     });
   })
 );
@@ -339,7 +345,7 @@ router.delete(
     if (!member) throw new ApiError(404, 'That account does not exist.');
 
     if (member.srcDepartmentId !== req.params.id) {
-      throw new ApiError(409, `${member.fullName} does not staff this department.`);
+      throw new ApiError(409, `${member.fullName} is not assigned to this department.`);
     }
 
     const openAssignments = await prisma.ticket.count({
@@ -359,7 +365,7 @@ router.delete(
     });
 
     res.json({
-      message: `${member.fullName} no longer staffs this department.`,
+      message: `${member.fullName} is no longer assigned to this department.`,
       // Stated rather than silently handled: an admin who has just unstaffed a
       // desk needs to know work is still pointing at that person.
       openAssignmentsLeftInPlace: openAssignments,
@@ -367,11 +373,23 @@ router.delete(
   })
 );
 
-/** POST /api/departments */
+/**
+ * POST /api/departments
+ *
+ * `adminWriteLimiter` was missing here and on the two handlers below, which is
+ * audit finding M7 — surfaced independently by the generated API inventory, whose
+ * Limiter column showed these three as `inherited (apiLimiter)` while every other
+ * admin write showed the tighter budget.
+ *
+ * The limiter is not about distrusting admins. It caps the blast radius if a
+ * privileged session is stolen and stops a looping script rewriting the
+ * department list, which every ticket references, hundreds of times.
+ */
 router.post(
   '/',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   validateBody(departmentSchema),
   asyncHandler(async (req, res) => {
     const existing = await prisma.department.findUnique({ where: { slug: req.body.slug } });
@@ -382,11 +400,12 @@ router.post(
   })
 );
 
-/** PATCH /api/departments/:id */
+/** PATCH /api/departments/:id — see the limiter note on POST / above. */
 router.patch(
   '/:id',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   validateBody(updateDepartmentSchema),
   asyncHandler(async (req, res) => {
     const existing = await prisma.department.findUnique({ where: { id: req.params.id } });
@@ -410,11 +429,14 @@ router.patch(
  * DELETE /api/departments/:id
  * Deactivates rather than deletes when tickets reference it, so the
  * historical record stays intact.
+ *
+ * Rate limited — see the note on POST / above.
  */
 router.delete(
   '/:id',
   requireAuth,
   requireAdmin,
+  adminWriteLimiter,
   asyncHandler(async (req, res) => {
     const department = await prisma.department.findUnique({
       where: { id: req.params.id },

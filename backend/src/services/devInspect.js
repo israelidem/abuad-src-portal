@@ -185,7 +185,7 @@ export const READABLE_MODELS = {
     columns: ['id', 'ticketId', 'userId', 'score', 'createdAt'],
     searchable: ['ticketId', 'userId'],
     orderBy: { createdAt: 'desc' },
-    note: 'The free-text comment is omitted; it is written to staff, not about the system.',
+    note: 'The free-text comment is omitted; it is written to SRC reps, not about the system.',
   },
 
   departments: {
@@ -531,7 +531,7 @@ const CAPABILITIES = [
   },
   {
     id: 'comment.internal',
-    label: 'Read and write staff-only internal notes',
+     label: 'Read and write SRC rep-only internal notes',
     requires: 'STAFF',
     enforcedBy: 'services/ticketService.js',
   },

@@ -244,7 +244,7 @@ export default function PortalSettings() {
           className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
         >
           Maintenance mode is <strong>on</strong>. Students can read the portal but cannot
-          submit or comment. Staff are unaffected.
+           submit or comment. SRC reps are unaffected.
         </div>
       )}
 

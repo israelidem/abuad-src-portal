@@ -39,14 +39,14 @@ const PRIVACY_OPTIONS = [
   {
     value: 'PUBLIC_ANONYMOUS',
     label: 'Public board, anonymously',
-    hint: 'Others can see and upvote it, but your name is hidden — including from SRC staff. Administrators can still trace serious abuse.',
+    hint: 'Others can see and upvote it, but your name is hidden — including from SRC reps. Administrators can still trace serious abuse.',
     isPublic: true,
     isAnonymous: true,
   },
   {
     value: 'PRIVATE',
-    label: 'SRC staff only',
-    hint: "Kept off the public board. Staff will see your name so they can follow up, but other students won't see the report at all.",
+    label: 'SRC reps only',
+    hint: "Kept off the public board. SRC reps will see your name so they can follow up, but other students won't see the report at all.",
     isPublic: false,
     isAnonymous: false,
   },

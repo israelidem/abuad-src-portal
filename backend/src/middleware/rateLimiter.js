@@ -91,8 +91,8 @@ export const ipOnlyKey = (req) => `ip:${ipBucket(req.ip)}`;
  * beyond the standard headers — a probe should not be able to map the
  * policy from responses.
  */
-const build = ({ windowMs, limit, message, keyGenerator = identityKey, name, skip }) =>
-  rateLimit({
+const build = ({ windowMs, limit, message, keyGenerator = identityKey, name, skip }) => {
+  const limiter = rateLimit({
     windowMs,
     limit,
     standardHeaders: true,
@@ -115,6 +115,25 @@ const build = ({ windowMs, limit, message, keyGenerator = identityKey, name, ski
       });
     },
   });
+
+  /*
+   * Name the middleware after the limiter it enforces.
+   *
+   * `rateLimit()` returns an anonymous function, which has two costs that only
+   * appear when something is wrong. An Express stack trace reports it as
+   * `<anonymous>`, so a 429 raised in a chain of several middlewares gives no clue
+   * which budget was exhausted — and the `name` above is already carried into the
+   * log line for exactly that reason, so leaving the function itself unnamed was
+   * an inconsistency.
+   *
+   * It also makes the guard identifiable from the router stack, which is what
+   * `tests/routeGuards.test.mjs` needs to assert that every privileged write is
+   * rate limited. That test found three department writes with no limiter (audit
+   * finding M7) and can only keep finding them if the limiters are nameable.
+   */
+  Object.defineProperty(limiter, 'name', { value: name ?? 'rateLimiter' });
+  return limiter;
+};
 
 /**
  * Generic API ceiling — a backstop, not the real defence.
@@ -145,6 +164,14 @@ export const authLimiter = build({
   limit: 10,
   message: 'Too many authentication attempts. Please try again in 15 minutes.',
   keyGenerator: ipOnlyKey,
+});
+
+/** Account deletion is rare and irreversible; limit repeated destructive calls. */
+export const accountDeletionLimiter = build({
+  name: 'auth.delete-account',
+  windowMs: 60 * 60 * 1000,
+  limit: 3,
+  message: 'Too many account deletion attempts. Please try again later.',
 });
 
 /**

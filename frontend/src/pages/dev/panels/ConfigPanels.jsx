@@ -868,7 +868,7 @@ function SystemConfigPanel() {
             >
               <FieldList>
                 <Field label="Ranks">{JSON.stringify(data.roles.ranks)}</Field>
-                <Field label="Staff">{data.roles.staff.join(', ')}</Field>
+                  <Field label="SRC Reps">{data.roles.staff.join(', ')}</Field>
                 <Field label="Admin">{data.roles.admin.join(', ')}</Field>
                 <Field label="Super admin">{data.roles.superAdmin.join(', ')}</Field>
                 <Field label="Developer">{data.roles.dev.join(', ')}</Field>

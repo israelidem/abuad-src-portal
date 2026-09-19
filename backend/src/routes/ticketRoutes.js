@@ -20,6 +20,7 @@ import {
 } from '../middleware/rateLimiter.js';
 
 import { validateBody, validateQuery, validateParams } from '../middleware/validate.js';
+import { cacheFor } from '../middleware/httpCache.js';
 import { notify } from '../services/pushService.js';
 import { recordAudit } from '../services/auditService.js';
 import { getSettings } from '../services/settingsService.js';
@@ -43,6 +44,8 @@ import {
   createRatingSchema,
   reopenTicketSchema,
 } from '../validators/ticketSchemas.js';
+import { isClaimableUploadPath } from '../services/cloudinaryService.js';
+import { isAdminRole } from '../config/roles.js';
 import {
   calculateDueDate,
   assertValidTransition,
@@ -142,10 +145,28 @@ router.get(
  * GET /api/tickets/stats
  * Counts for the dashboard. Defined before /:id so "stats" isn't
  * captured as a ticket ID.
+ *
+ * CACHING
+ * This is the most expensive read in the portal per request: five whole-table
+ * aggregates (three groupBy plus two count) with no pagination to bound them,
+ * and it runs on both the home page and the dashboard — the two pages a
+ * traffic spike lands on first. Modelled at 10,000 students that is on the
+ * order of 32,000 aggregate scans a day.
+ *
+ * 30 seconds of staleness on a set of summary tiles is not something a student
+ * can perceive, and `stale-while-revalidate` means the tiles paint instantly on
+ * a back-navigation while the refresh happens behind them.
+ *
+ * `private`, not `public`, and therefore never edge-cached: the counts are
+ * computed from `buildWhere(..., viewer)`, so a staff member sees private and
+ * anonymous submissions in these totals and a student does not. `cacheFor` adds
+ * `Vary: Authorization` for exactly this case — two accounts sharing one
+ * browser profile must not share one cached response.
  */
 router.get(
   '/stats',
   optionalAuth,
+  cacheFor(30, { staleSeconds: 120 }),
   asyncHandler(async (req, res) => {
     const viewer = req.user ?? null;
     // Mirrors the list endpoint's filters so the counts describe the list
@@ -234,6 +255,42 @@ router.post(
         400,
         `You can attach at most ${maxAttachmentsPerTicket} file${maxAttachmentsPerTicket === 1 ? '' : 's'}.`
       );
+    }
+
+    /**
+     * Every attachment path must be one this caller was actually authorised to
+     * write.
+     *
+     * The validator checks `storagePath` is a string of sane length and nothing
+     * more, and the browser obtains the value by reading Cloudinary's upload
+     * response — so a hostile client can send any string at all. Without this
+     * check the caller can attach an object belonging to someone else, point a
+     * row anywhere in the storage account, or pin another user's un-attached
+     * upload in place so their own cleanup call starts failing with a 409.
+     *
+     * See isClaimableUploadPath in services/cloudinaryService.js for the rule
+     * and for why this becomes a confidentiality bug rather than a nuisance
+     * once storage moves to a private bucket.
+     *
+     * `thumbPath` is validated on the same terms. Nothing writes it today, but
+     * the column and the validator both accept it, and an unchecked second path
+     * field is the same bug waiting for its first caller.
+     */
+    for (const attachment of attachments ?? []) {
+      const paths = [attachment.storagePath, attachment.thumbPath].filter(Boolean);
+
+      for (const path of paths) {
+        if (!isClaimableUploadPath(path, { ownerId: req.user.id, kind: 'ticket' })) {
+          req.log.warn('upload.path_rejected', {
+            // The path itself is logged: it is not a secret, and knowing what
+            // was attempted is the point of the record. The caller is already
+            // identified by the request context.
+            path,
+            reason: 'not_claimable',
+          });
+          throw new ApiError(400, 'One of those attachments is not valid.');
+        }
+      }
     }
 
     if (data.departmentId) {
@@ -366,7 +423,7 @@ router.patch(
     // not be able to send it to a department of their choosing.
     if ('departmentId' in data) {
       if (!isStaffUser(req.user)) {
-        throw new ApiError(403, 'Only SRC staff can route a ticket to a department.');
+        throw new ApiError(403, 'Only SRC reps can route a ticket to a department.');
       }
       if (data.departmentId) {
         const dept = await prisma.department.findUnique({ where: { id: data.departmentId } });
@@ -388,7 +445,7 @@ router.patch(
 router.patch(
   '/:id/status',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   validateParams(ticketIdParamSchema),
   validateBody(updateTicketStatusSchema),
   asyncHandler(async (req, res) => {
@@ -484,7 +541,7 @@ router.patch(
 router.patch(
   '/:id/assign',
   requireAuth,
-  requireStaff,
+  requireAdmin,
   validateParams(ticketIdParamSchema),
   validateBody(assignTicketSchema),
   asyncHandler(async (req, res) => {
@@ -656,15 +713,19 @@ router.get(
           ? {}
           : {
               isInternal: false,
-              // Comments hidden by moderation are withheld from everyone
-              // except staff and the author. Filtered in the query rather
-              // than in JS so a hidden comment never leaves the database
-              // on a path where a later refactor might forget to drop it.
-              //
-              // The author still sees their own (with a "under review"
-              // marker from serialiseComment) — silently vanishing their
-              // words teaches nothing and generates support tickets.
-              ...(viewer ? { OR: [{ isHidden: false }, { authorId: viewer.id }] } : { isHidden: false }),
+               // Pending/rejected content is withheld from everyone except
+               // staff. The author gets only their own pending row so the
+               // client can explain that it is under review; rejected and
+               // resolved rows remain unavailable to the author as well.
+               ...(viewer
+                 ? {
+                     OR: [
+                       { moderationStatus: { notIn: ['PENDING', 'REJECTED', 'RESOLVED'] }, isHidden: false },
+                       { moderationStatus: 'APPROVED', isHidden: false },
+                        { authorId: viewer.id, moderationStatus: 'PENDING', isHidden: true },
+                     ],
+                   }
+                 : { moderationStatus: 'APPROVED', isHidden: false }),
             }),
       },
       include: { author: { select: authorSelect } },
@@ -680,7 +741,9 @@ router.get(
     const now = Date.now();
 
     res.json({
-      comments: comments.map((c) => serialiseComment(c, viewer, { now })),
+      comments: comments.map((c) =>
+        serialiseComment(c, viewer, { now, anonymousTicket: ticket.isAnonymous })
+      ),
       /**
        * Thread state, alongside the comments.
        *
@@ -739,7 +802,7 @@ router.post(
     // isInternal is staff-only regardless of what the client sends
     const staff = isStaffUser(req.user);
 
-    const isInternal = staff && req.body.isInternal === true;
+    const isInternal = isAdminRole(req.user) && req.body.isInternal === true;
 
     // Automatic moderation. Runs before the insert so the comment is
     // stored already carrying its verdict — there is no window in which a
@@ -761,15 +824,6 @@ router.post(
         },
         include: { author: { select: authorSelect } },
       });
-
-      // Internal notes stay off the public timeline
-      if (!isInternal) {
-        await recordEvent(tx, {
-          ticketId: ticket.id,
-          actorId: req.user.id,
-          type: 'COMMENTED',
-        });
-      }
 
       return created;
     });
@@ -1015,7 +1069,7 @@ router.delete(
       actorId: req.user.id,
       actorRole: req.user.role,
       action: MODERATION_ACTION.DELETED,
-      reason: isOwn ? 'Deleted by author within the edit window.' : 'Removed by staff.',
+      reason: isOwn ? 'Deleted by author within the edit window.' : 'Removed by an SRC rep.',
       fromStatus: comment.moderationStatus ?? null,
       toStatus: comment.moderationStatus ?? null,
     });
@@ -1248,7 +1302,7 @@ router.patch(
 
     const isOwner = ticket.authorId === req.user.id;
     if (!isOwner && !isStaffUser(req.user)) {
-      throw new ApiError(403, 'Only the reporter or SRC staff can reopen this.');
+      throw new ApiError(403, 'Only the reporter or an SRC rep can reopen this.');
     }
 
     if (!['RESOLVED', 'CLOSED'].includes(ticket.status)) {
@@ -1302,9 +1356,22 @@ router.patch(
  * account. Deliberately minimal: status and timestamps only, no
  * description, no comments, no author. The ticket number is guessable
  * (SRC-000142), so anything returned here is effectively public.
+ *
+ * CACHING: 60 seconds, `public`, and therefore edge-cacheable.
+ *
+ * `public` is safe here in a way it is almost nowhere else in this API, and the
+ * reason is the narrow select rather than the absence of auth: the response
+ * contains eight non-identifying fields and is byte-identical for every caller,
+ * including the uniform 404 that a private or non-existent ticket returns. There is
+ * no viewer-dependent content for a shared cache to leak.
+ *
+ * 60 seconds also blunts the enumeration this endpoint is deliberately designed to
+ * tolerate — ticket numbers are sequential, so a scraper walking SRC-000001 upward
+ * will mostly be served by the edge rather than reaching the database.
  */
 router.get(
   '/track/:ticketNumber',
+  cacheFor(60, { scope: 'public', staleSeconds: 300 }),
   asyncHandler(async (req, res) => {
     const ticketNumber = String(req.params.ticketNumber || '').trim().toUpperCase();
 

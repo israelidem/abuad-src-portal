@@ -34,11 +34,23 @@ export default function Home() {
   const [stats, setStats] = useState(null);
 
   useEffect(() => {
-    // Public counts; failure just hides the tiles
+    // Public counts; failure just hides the tiles.
+    //
+    // Aborted on unmount so a fast navigation away does not leave a response
+    // in flight to be parsed and thrown away, and does not set state on an
+    // unmounted component. `/api/tickets/stats` is the most expensive read in
+    // the portal (five whole-table aggregates), which is also why it now
+    // carries a 30s cache header — see backend/src/routes/ticketRoutes.js.
+    const controller = new AbortController();
+
     ticketApi
-      .stats()
+      .stats({ signal: controller.signal })
       .then(setStats)
-      .catch(() => setStats(null));
+      .catch(() => {
+        if (!controller.signal.aborted) setStats(null);
+      });
+
+    return () => controller.abort();
   }, []);
 
   return (

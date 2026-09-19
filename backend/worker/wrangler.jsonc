@@ -1,0 +1,251 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+
+  "name": "abuad-src-api",
+  "main": "index.js",
+  "compatibility_date": "2026-09-01",
+
+  // ---------------------------------------------------------------------------
+  // Node compatibility.
+  //
+  // Required, not optional, and for one specific dependency: Prisma's driver
+  // adapter needs Node's `net`/`tls` to reach PostgreSQL, plus `Buffer` and
+  // `crypto`. `nodejs_compat` supplies them.
+  //
+  // It is NOT a licence to keep using Node APIs generally. The audit enumerated
+  // the ones with no Workers equivalent at all — process.memoryUsage, cpuUsage,
+  // _getActiveHandles, os.* — and `nodejs_compat` does not provide those. The
+  // DEV console endpoints that read them lose those fields, which the operator
+  // has approved rather than reporting zeros.
+  // ---------------------------------------------------------------------------
+  "compatibility_flags": ["nodejs_compat"],
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  // ---------------------------------------------------------------------------
+  // Hyperdrive.
+  //
+  // The connection string lives in the Hyperdrive configuration, not here and not
+  // in a Worker secret — so this Worker never holds a database credential at all.
+  // That is a genuine improvement over the current deployment, where DATABASE_URL
+  // is an environment variable on the application.
+  //
+  // `id` is created with:
+  //   wrangler hyperdrive create abuad-src-db --connection-string="<DIRECT_URL>"
+  //
+  // Use the SESSION pooler (5432), not the transaction pooler (6543). Hyperdrive
+  // is itself the pooler; putting it in front of pgBouncer means two poolers
+  // disagreeing about connection state, and the transaction pooler cannot hold the
+  // pinned connection that the `set_config('app.dev_override', ...)` transaction
+  // in adminRoutes.js depends on.
+  //
+  // PLACEHOLDER. Replace before the first deploy — see MIGRATION_PHASE_LOG.md
+  // Phase 4, which is explicitly not yet evaluated.
+  // ---------------------------------------------------------------------------
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "localConnectionString": "postgresql://postgres:postgres@localhost:5432/postgres"
+    }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // R2.
+  //
+  // The bucket MUST be private. Objects retain their EXIF, including GPS, and
+  // stripping happens at delivery — so a public bucket would undo the anonymity
+  // control that matters for anonymous tickets. There is deliberately no public
+  // custom domain and no r2.dev access.
+  //
+  // The binding is preferred over SigV4 presigning for everything the Worker does
+  // itself (HEAD, ranged GET, DELETE), because a binding needs no credential at
+  // all. Presigning stays only for the browser upload, which is the one operation
+  // that must happen without the Worker in the path.
+  // ---------------------------------------------------------------------------
+  "r2_buckets": [
+    {
+      "binding": "ATTACHMENTS",
+      "bucket_name": "abuad-src-attachments",
+      "preview_bucket_name": "abuad-src-attachments-preview"
+    }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // KV — one namespace, one purpose.
+  //
+  // The JWKS cache, with a 10-minute TTL keyed by `kid`. Reads are 10M/month
+  // included and writes happen only on a key rotation, so this is effectively
+  // free.
+  //
+  // Deliberately NOT used for anything else. KV writes are $5.00/M — the most
+  // expensive per-operation price in the catalogue — and routing rate-limit
+  // counters through it would cost more than the rest of the architecture
+  // combined. It is also eventually consistent, which makes it unsafe for
+  // authorisation state: caching `profiles.role` here would leave a demoted admin
+  // with admin rights for up to a minute.
+  // ---------------------------------------------------------------------------
+  "kv_namespaces": [
+    {
+      "binding": "JWKS_CACHE",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // Durable Objects — the rate limiter.
+  //
+  // Required rather than preferred: the native rate-limiting binding supports
+  // periods of 10 or 60 seconds only, and all eleven limiters use 5-minute,
+  // 10-minute, 15-minute or 1-hour windows. See worker/rateLimiterDurableObject.js
+  // for the full justification and the alternatives that were rejected.
+  //
+  // One instance per (limiter, identity) pair. A single global counter object
+  // would serialise every rate-limit check in the portal through one thread.
+  // ---------------------------------------------------------------------------
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "RateLimiter"
+      }
+    ]
+  },
+
+  // SQLite-backed, because those are the only Durable Objects included in the
+  // free tier's duration allowance, and because a row per key with an expiry
+  // computed on read is cheaper than a KV entry per key with no way to enumerate.
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RateLimiter"]
+    }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // Queues — the announcement broadcast.
+  //
+  // The only work in the migration that needs a queue rather than a cron trigger:
+  // one logical action fanning out to up to 10,000 independent outbound calls,
+  // each needing its own retry. Everything else time-driven is a Cron Trigger.
+  //
+  // `max_batch_size` is 10 messages, each already covering 50 recipients, so one
+  // consumer invocation handles up to 500 pushes. `max_retries` 3 then
+  // dead-letter: a push service that has failed four times is not going to
+  // succeed, and a message retrying forever is how a queue becomes a cost.
+  // ---------------------------------------------------------------------------
+  "queues": {
+    "producers": [
+      {
+        "binding": "PUSH_QUEUE",
+        "queue": "abuad-src-push"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "abuad-src-push",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "abuad-src-push-dlq"
+      }
+    ]
+  },
+
+  // ---------------------------------------------------------------------------
+  // Analytics Engine — telemetry that survives an isolate.
+  //
+  // Replaces the in-process rings in services/devTelemetry.js. In a Worker those
+  // would show a random 1/N sample of traffic and report it as the whole picture,
+  // which is worse than no data because it looks like data.
+  // ---------------------------------------------------------------------------
+  "analytics_engine_datasets": [
+    { "binding": "REQUEST_ANALYTICS", "dataset": "abuad_src_requests" },
+    { "binding": "USAGE_ANALYTICS", "dataset": "abuad_src_usage" }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // Cron Triggers.
+  //
+  // Nine expressions, one per job, staggered so two never share an invocation and
+  // contend for the same database connections. Derived from worker/schedule.js —
+  // tests/scheduledAndQueue.test.mjs asserts the two agree, so this list cannot
+  // drift from the dispatcher.
+  //
+  // `0 *\/6 * * *` is the Supabase keep-alive. It must be running before
+  // .github/workflows/keepalive.yml is deleted: Render's cold start disappears
+  // with this migration, but a Supabase free project still auto-pauses after 7
+  // days idle.
+  // ---------------------------------------------------------------------------
+  "triggers": {
+    "crons": [
+      "15 3 * * *",
+      "45 3 * * 0",
+      "30 3 1 * *",
+      "10 * * * *",
+      "20 * * * *",
+      "0 4 * * *",
+      "0 5 * * 0",
+      "0 */6 * * *",
+      "5 4 * * *"
+    ]
+  },
+
+  // ---------------------------------------------------------------------------
+  // Non-secret configuration.
+  //
+  // Everything here is safe to commit. Secrets go through `wrangler secret put`
+  // and are asserted absent from this file by scripts/check-worker-secrets.mjs,
+  // which runs in `npm run verify`.
+  //
+  // Required secrets, for reference — do NOT add them below:
+  //   SUPABASE_SERVICE_ROLE_KEY   bypasses RLS
+  //   VAPID_PRIVATE_KEY           regenerating it silently kills every existing
+  //                               push subscription
+  //   R2_SECRET_ACCESS_KEY        only for browser upload presigning; the binding
+  //                               covers everything else
+  //   SUPABASE_JWT_SECRET         only if the project still signs with HS256
+  //   TURNSTILE_SECRET_KEY        once Turnstile is wired
+  // ---------------------------------------------------------------------------
+  "vars": {
+    "NODE_ENV": "production",
+    "SUPABASE_JWT_MODE": "shadow",
+    "MAIL_SENDER_READY": "false",
+    "R2_FOLDER": "abuad-src-portal"
+  },
+
+  "env": {
+    "staging": {
+      "name": "abuad-src-api-staging",
+      "vars": {
+        "NODE_ENV": "production",
+        "SUPABASE_JWT_MODE": "shadow",
+        "MAIL_SENDER_READY": "false",
+        "R2_FOLDER": "abuad-src-portal-staging"
+      },
+      // Staging writes to its own prefix so a test upload can never appear on a
+      // production ticket, and its own queues so a staging broadcast cannot reach
+      // a real student's device.
+      "queues": {
+        "producers": [{ "binding": "PUSH_QUEUE", "queue": "abuad-src-push-staging" }],
+        "consumers": [
+          {
+            "queue": "abuad-src-push-staging",
+            "max_batch_size": 10,
+            "max_batch_timeout": 5,
+            "max_retries": 3,
+            "dead_letter_queue": "abuad-src-push-staging-dlq"
+          }
+        ]
+      },
+      // No cron triggers in staging, deliberately. Retention and purges against a
+      // staging database that shares nothing with production are pointless, and a
+      // staging Worker pointed at the production database by mistake would then be
+      // deleting production rows on a schedule.
+      "triggers": { "crons": [] }
+    }
+  }
+}

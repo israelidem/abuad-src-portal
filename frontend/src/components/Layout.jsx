@@ -332,7 +332,11 @@ export default function Layout({ children }) {
             menu, and it is the one control students check most often.
           */}
           <div className="flex items-center gap-1 md:hidden">
-            {isAuthenticated && <NotificationBell />}
+             {isAuthenticated && (
+               <span data-tour="mobile-notification-bell">
+                 <NotificationBell />
+               </span>
+             )}
 
             <button
               type="button"
@@ -344,6 +348,7 @@ export default function Layout({ children }) {
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
               aria-controls="mobile-nav"
+              data-tour="mobile-menu"
             >
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
             </button>
@@ -377,13 +382,14 @@ export default function Layout({ children }) {
           >
 
             <div className="flex flex-col gap-1 pt-3">
-              {visible.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  className={linkClass}
-                  onClick={() => setMenuOpen(false)}
-                  end={to === '/tickets'}
+               {visible.map(({ to, label, icon: Icon, tour }) => (
+                 <NavLink
+                   key={to}
+                   to={to}
+                   className={linkClass}
+                   onClick={() => setMenuOpen(false)}
+                   end={to === '/tickets'}
+                   data-tour={tour ? `mobile-${tour}` : undefined}
                 >
                   <Icon size={16} />
                   {label}
@@ -392,7 +398,10 @@ export default function Layout({ children }) {
 
               {adminLinks.length > 0 && (
                 <div className="mt-2 border-t border-white/10 pt-2">
-                  <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-white/50">
+                   <p
+                     className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-white/50"
+                     data-tour="mobile-nav-admin"
+                   >
                     Admin
                   </p>
                   {adminLinks.map(({ to, label, icon: Icon }) => (

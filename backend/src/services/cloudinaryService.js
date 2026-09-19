@@ -186,6 +186,99 @@ export const isPublicIdWithinFolder = (publicId, folder) => {
 };
 
 /**
+ * The anonymous folder segment, matched by shape.
+ *
+ * An anonymous upload's folder contains a UUID the server generated and
+ * recorded nowhere — that is the point, and it is why the association cannot
+ * be looked up. So possession of the two unguessable UUIDs is the only
+ * available proof, and the shape is what can be checked.
+ *
+ * Anchored on both sides and requiring exactly one further segment, so
+ * `anon/<uuid>/<file>` is accepted and `anon/<uuid>/nested/<file>` is not.
+ */
+const ANON_SEGMENT = /^anon\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[^/]+$/i;
+
+/**
+ * May this caller claim to own this storage path?
+ *
+ * ## The gap this closes
+ *
+ * `isPublicIdWithinFolder` above was written as "the IDOR guard for
+ * attachments" and was correct, tested, and — until this function existed —
+ * never called from anywhere in the application. The consequence was that the
+ * one place its warning actually applied went unguarded:
+ *
+ *   POST /api/tickets   accepts `attachments[].storagePath` as a
+ *                       `z.string().min(1).max(500)`, shape only
+ *   POST /api/feedback   accepts `screenshotPath` the same way
+ *
+ * The browser learns a public_id by uploading and reading Cloudinary's
+ * response (lib/uploads.js:174), then sends it back for persistence. A hostile
+ * client sends whatever it likes instead. What that bought an attacker while
+ * delivery was a public bucket of UUID paths was limited but real:
+ *
+ *   - attach an image belonging to someone else to your own ticket, if you
+ *     already know its URL (shared link, screenshot, forwarded message);
+ *   - create attachment rows pointing anywhere in the Cloudinary account,
+ *     including outside this deployment's folder;
+ *   - deny another user their own cleanup — DELETE /api/uploads/:publicId
+ *     refuses when a ticket_attachments row references the id
+ *     (uploadRoutes.js:156), so referencing a stranger's un-attached upload
+ *     pins it in place permanently.
+ *
+ * It becomes materially worse the moment storage moves to a private R2 bucket
+ * with a delivery Worker that authorises by "which ticket references this
+ * key". Then attaching someone else's private object to your own public ticket
+ * authorises you to read it, which is a straightforward confidentiality break.
+ * That is why this is fixed before the storage migration rather than during it.
+ *
+ * ## The rule
+ *
+ * Identical to the three cases DELETE /api/uploads/:publicId already
+ * implemented inline, now expressed once so the two cannot drift:
+ *
+ *   1. within this deployment's folder, and
+ *   2. a direct child of either
+ *        <folder>/<subfolder>/u/<callerId>/       — proven ownership, or
+ *        <folder>/<subfolder>/anon/<uuid>/        — possession of two UUIDs
+ *
+ * @param publicId  the id the client is asking to persist
+ * @param ownerId   the authenticated caller's id
+ * @param kind      restrict to one subfolder ('ticket' | 'feedback'). Omit to
+ *                  allow either, which is what the delete endpoint needs
+ *                  because it is given a path and not a purpose.
+ */
+export const isClaimableUploadPath = (publicId, { ownerId, kind } = {}) => {
+  if (typeof publicId !== 'string' || !publicId) return false;
+  if (publicId.includes('..')) return false;
+
+  const root = env.cloudinary.folder;
+  if (!root) return false;
+
+  const subfolders = kind ? [FOLDERS[kind]] : Object.values(FOLDERS);
+  if (subfolders.some((s) => !s)) return false;
+
+  for (const subfolder of subfolders) {
+    const base = `${root}/${subfolder}`;
+
+    // Case 1 — the caller's own folder. Exact, so isPublicIdWithinFolder
+    // applies directly and brings its direct-child rule with it.
+    if (ownerId && isPublicIdWithinFolder(publicId, `${base}/u/${ownerId}`)) {
+      return true;
+    }
+
+    // Case 2 — an anonymous upload. The folder is unknowable, so the shape is
+    // checked instead, with the same one-segment-deeper constraint.
+    const prefix = `${base}/`;
+    if (publicId.startsWith(prefix) && ANON_SEGMENT.test(publicId.slice(prefix.length))) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
  * Delivery URL for a stored image.
  *
  * Built by string construction rather than an API call — Cloudinary URLs

@@ -193,7 +193,7 @@ function CommandCenter() {
                   />
                   <Stat label="New bug reports" value={data.workload.newFeedback} />
                   <Stat label="Unread notifications" value={data.workload.unreadNotifications} />
-                  <Stat label="Active staff" value={data.workload.activeStaff} />
+                  <Stat label="Active SRC reps" value={data.workload.activeStaff} />
                   <Stat label="Accounts" value={data.workload.totalUsers} />
                 </StatGrid>
               </Panel>

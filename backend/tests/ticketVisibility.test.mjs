@@ -160,7 +160,7 @@ describe('student visibility', () => {
 
   test('scope=assigned is refused for students', () => {
     // A student must not be able to browse a staff queue.
-    assert.throws(() => parseAndBuild('scope=assigned', STUDENT), /staff/i);
+    assert.throws(() => parseAndBuild('scope=assigned', STUDENT), /SRC reps/i);
   });
 
   test('scope=mine is refused when signed out', () => {

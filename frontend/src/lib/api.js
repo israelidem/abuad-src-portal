@@ -132,6 +132,7 @@ export const authApi = {
   signup: (payload) => api.post('/api/auth/signup', payload, { auth: false }),
   me: (options) => api.get('/api/auth/me', options),
   updateMe: (payload) => api.patch('/api/auth/me', payload),
+  deleteMe: (confirmation) => api.delete('/api/auth/me', { body: { confirmation } }),
 };
 
 export const ticketApi = {

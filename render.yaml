@@ -80,3 +80,78 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+
+      # --- Cloudinary (attachment storage) — DO NOT CONFIGURE ---
+      #
+      # Deliberately left undeclared. Cloudinary was introduced as the
+      # replacement for Supabase Storage but its credentials were never set on
+      # this service, so:
+      #
+      #   * POST /api/uploads/signature has been answering 503 since the switch,
+      #     which means attachment upload is currently BROKEN in production;
+      #   * the Cloudinary account holds ZERO objects;
+      #   * every attachment that displays today is served by the legacy
+      #     Supabase Storage fallback in frontend/src/lib/uploads.js:203-231.
+      #
+      # Confirmed by the operator, 2026-09-05. Setting these now would fix
+      # uploads by routing them to a provider that is being removed in the same
+      # migration, and would create the only Cloudinary objects that have ever
+      # existed — objects that would then have to be migrated to R2.
+      #
+      # The fix for broken uploads is the R2 block below. See Phase 1 in
+      # MIGRATION_PHASE_LOG.md.
+
+      # --- Cloudflare R2 (attachment storage) ---
+      #
+      # Only R2_SECRET_ACCESS_KEY is a credential. The others appear in the host,
+      # path and X-Amz-Credential of every presigned URL by design — they are
+      # `sync: false` alongside the secret so the set is managed as one unit and
+      # cannot be half-configured, which is exactly how Cloudinary ended up in
+      # the state described above.
+      #
+      # The bucket MUST be private: stored objects keep their EXIF, and GPS
+      # stripping happens at delivery.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_FOLDER
+        value: abuad-src-portal
+
+      # --- Access-token verification ---
+      #
+      # `shadow` verifies each bearer token locally AND calls Supabase, compares
+      # the two, logs any disagreement, and trusts Supabase. It costs the same as
+      # the original behaviour and is how confidence in the local verifier is
+      # earned — a verifier that wrongly accepts a token is a complete auth bypass
+      # that fails silently.
+      #
+      # Move to `local` only after zero `auth.shadow_disagreement` log entries over
+      # a meaningful period. That removes a measured ~200ms per request and makes
+      # the in-process session cache unnecessary.
+      - key: SUPABASE_JWT_MODE
+        value: shadow
+
+      # Only for projects still signing with HS256. Leave unset on a project using
+      # asymmetric keys, where the public key is published and no secret is needed.
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+
+      # --- Mail ---
+      # An operator assertion, not a detected fact: the verification mail is sent
+      # by Supabase Auth and custom SMTP is configured in the Supabase dashboard,
+      # so this server cannot find out whether one exists.
+      #
+      # Set to `true` ONLY after configuring custom SMTP in Supabase and enabling
+      # its "Confirm email" setting. Until then, PATCH /api/admin/settings refuses
+      # to turn on `requireEmailVerification`, so a single click in the admin UI
+      # cannot create accounts that are unable to sign in.
+      #
+      # Leaving it unset is correct and is the current state: verification is off,
+      # addresses are auto-confirmed, and no mail is sent.
+      - key: MAIL_SENDER_READY
+        value: "false"

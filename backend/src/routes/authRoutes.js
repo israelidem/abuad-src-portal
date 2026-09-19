@@ -15,7 +15,7 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { requireAuth } from '../middleware/auth.js';
-import { authLimiter, emailCheckLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, emailCheckLimiter, accountDeletionLimiter } from '../middleware/rateLimiter.js';
 
 import { validateBody } from '../middleware/validate.js';
 import { checkEmailDomain, isApprovedDomain } from '../services/domainPolicy.js';
@@ -26,7 +26,10 @@ import {
   signupSchema,
   updateProfileSchema,
   checkEmailSchema,
+  resendVerificationSchema,
+  deleteAccountSchema,
 } from '../validators/authSchemas.js';
+import { recordAudit } from '../services/auditService.js';
 
 const router = express.Router();
 
@@ -109,10 +112,46 @@ router.post(
       if (clash) throw new ApiError(409, 'That matric number is already registered.');
     }
 
+    /**
+     * Email confirmation, or not, depending on the portal setting.
+     *
+     * `email_confirm: true` tells Supabase to mark the address confirmed
+     * without sending anything. That is the default and it is what the portal
+     * has always done — students here register with personal addresses rather
+     * than institutional ones, so there is no domain to trust and no mail
+     * sender configured.
+     *
+     * With `requireEmailVerification` on, the account is created unconfirmed
+     * and Supabase's own sign-in check keeps it out until the address is
+     * proven. Read from the same fresh settings object as the switches above,
+     * so a change takes effect on the next registration rather than after a
+     * cache TTL.
+     *
+     * ## What this flag does NOT do
+     *
+     * It does not send the email. `admin.createUser` never sends one, by
+     * design — it is the admin API. Delivery needs two things this codebase
+     * cannot do or verify:
+     *
+     *   1. Supabase's project-level "Confirm email" setting enabled, and
+     *   2. custom SMTP configured in the Supabase dashboard, because the
+     *      built-in mailer is rate-limited to a handful of messages an hour and
+     *      is documented as unsuitable for production.
+     *
+     * Both are dashboard actions. `MAIL_SENDER_READY` is the operator's
+     * assertion that they have been done, and PATCH /api/admin/settings refuses
+     * to turn this setting on without it — see the guard there for why a single
+     * UI click must not be able to lock out every future registration.
+     *
+     * POST /api/auth/resend-verification re-triggers the mail once a sender
+     * exists.
+     */
+    const requireVerification = settings.requireEmailVerification === true;
+
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
       email,
       password,
-      email_confirm: true, // dev: auto-confirm. Switch off when SMTP is configured.
+      email_confirm: !requireVerification,
       user_metadata: {
         full_name: fullName,
         matric_number: matricNumber || null,
@@ -137,9 +176,114 @@ router.post(
       },
     }).catch(() => {}); // trigger already created the row; non-fatal
 
+    /*
+     * The response shape differs, because the next screen differs. A student
+     * who can sign in immediately and one who must go and find an email need
+     * different instructions, and getting that wrong reads as a failed
+     * registration. `verificationRequired` lets the frontend pick without
+     * having to know the setting.
+     */
+    if (requireVerification) {
+      /*
+       * Fired but not awaited, and failure is swallowed.
+       *
+       * The account exists and is valid at this point. If the resend call fails
+       * — no sender configured, rate limited, Supabase hiccup — the right
+       * outcome is still a 201 with "check your email", because the student can
+       * ask for another one from the sign-in screen. Turning a mail failure
+       * into a failed signup would strand an account that was already created,
+       * and the student's second attempt would be refused as a duplicate.
+       */
+      supabaseAdmin.auth
+        .resend({ type: 'signup', email })
+        .then(({ error: resendError }) => {
+          if (resendError) {
+            req.log.warn('auth.verification_mail_failed', {
+              userId: data.user.id,
+              // The message, not the address: a log line is the wrong place for
+              // a student's email.
+              message: resendError.message,
+            });
+          }
+        })
+        .catch((err) => {
+          req.log.warn('auth.verification_mail_failed', {
+            userId: data.user.id,
+            message: err.message,
+          });
+        });
+
+      return res.status(201).json({
+        message:
+          'Account created. Check your email for a verification link, then sign in.',
+        userId: data.user.id,
+        verificationRequired: true,
+      });
+    }
+
     res.status(201).json({
       message: 'Account created successfully. You can now sign in.',
       userId: data.user.id,
+      verificationRequired: false,
+    });
+  })
+);
+
+/**
+ * POST /api/auth/resend-verification
+ *
+ * Re-sends the signup confirmation mail.
+ *
+ * ## Why this is unauthenticated, and why that is safe
+ *
+ * The caller cannot sign in — that is the situation it exists for — so there is
+ * no token to present. What it accepts is an email address, and what it does
+ * with one is ask Supabase to re-send a mail it has already sent once.
+ *
+ * The abuse it must not enable is mail amplification: an attacker pointing it
+ * at somebody else's address repeatedly. Three things bound that.
+ *
+ *   1. `authLimiter` — 10 per 15 minutes per IP, the same budget as signup.
+ *   2. Supabase applies its own per-address resend interval, so a flood is
+ *      refused at the source rather than relayed.
+ *   3. The response is identical whether or not the address exists. An account
+ *      that is already confirmed, or was never registered, gets the same 202
+ *      as one awaiting verification — otherwise this becomes the account
+ *      enumeration oracle that POST /api/auth/check-email is rate-limited to
+ *      avoid being.
+ *
+ * Returns 202 rather than 200: the request has been accepted, and whether a
+ * mail arrives is not something this endpoint can honestly claim to know.
+ */
+router.post(
+  '/resend-verification',
+  authLimiter,
+  validateBody(resendVerificationSchema),
+  asyncHandler(async (req, res) => {
+    const email = req.body.email.trim().toLowerCase();
+
+    const settings = await getSettings({ fresh: true });
+
+    /*
+     * Nothing to resend when verification is off — every account is
+     * auto-confirmed. Answered with the same 202 rather than an error, because
+     * a different response here would tell an unauthenticated caller how the
+     * portal is configured.
+     */
+    if (settings.requireEmailVerification === true) {
+      const { error } = await supabaseAdmin.auth
+        .resend({ type: 'signup', email })
+        .catch((err) => ({ error: err }));
+
+      if (error) {
+        // Logged, not returned. The caller learns nothing either way.
+        req.log.warn('auth.resend_failed', { message: error.message });
+      }
+    }
+
+    res.status(202).json({
+      message:
+        'If that address is awaiting verification, a new link is on its way. Check your inbox and spam folder.',
     });
   })
 );
@@ -238,6 +382,76 @@ router.patch(
     invalidateUser(req.user.id);
 
     res.json({ profile: updated, message: 'Profile updated.' });
+  })
+);
+
+/**
+ * DELETE /api/auth/me
+ *
+ * Students may permanently close their own account. Historical tickets,
+ * comments and audit rows remain useful, but the profile is converted into a
+ * de-identified inactive tombstone before the Supabase auth identity is
+ * removed. The auth FK is intentionally removed by migration 16 because a
+ * retained tombstone must outlive its auth.users row.
+ */
+router.delete(
+  '/me',
+  requireAuth,
+  accountDeletionLimiter,
+  validateBody(deleteAccountSchema),
+  asyncHandler(async (req, res) => {
+    if (req.user.role !== 'STUDENT') {
+      throw new ApiError(403, 'Only student accounts can be deleted here. Contact an administrator to retire an SRC rep account.');
+    }
+
+    const userId = req.user.id;
+    const anonymisedEmail = `deleted+${userId}@invalid.local`;
+
+    // Record the action before anonymising the actor. This row remains the
+    // minimum trace that the account owner initiated deletion.
+    await recordAudit(req, 'account.self_delete_requested', 'Profile', userId, {
+      retainedAs: 'Deleted account',
+    });
+
+    await prisma.$transaction(async (tx) => {
+      // Remove account-owned derivative data. Reports, comments, moderation
+      // history, ticket events and audit rows are deliberately retained.
+      await tx.ticketVote.deleteMany({ where: { userId } });
+      await tx.ticketRating.deleteMany({ where: { userId } });
+      await tx.notification.deleteMany({ where: { userId } });
+      await tx.pushSubscription.deleteMany({ where: { userId } });
+      await tx.pollVote.deleteMany({ where: { userId } });
+      await tx.savedView.deleteMany({ where: { userId } });
+      await tx.portalRating.deleteMany({ where: { userId } });
+      await tx.portalFeedback.updateMany({ where: { userId }, data: { userId: null } });
+
+      await tx.profile.update({
+        where: { id: userId },
+        data: {
+          email: anonymisedEmail,
+          fullName: 'Deleted account',
+          matricNumber: null,
+          faculty: null,
+          department: null,
+          avatarUrl: null,
+          role: 'STUDENT',
+          isActive: false,
+          emailVerifiedDomain: false,
+          srcDepartmentId: null,
+        },
+      });
+    });
+
+    // The inactive profile already blocks API access. Removing the auth row
+    // additionally prevents future sign-in and refresh-token recovery.
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (error) {
+      req.log.error('auth.delete_user_failed', { userId, message: error.message });
+      throw new ApiError(502, 'Your account was deactivated, but final authentication cleanup failed. Contact support.');
+    }
+
+    invalidateUser(userId);
+    res.json({ message: 'Your account has been permanently deleted.' });
   })
 );
 

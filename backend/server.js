@@ -1,129 +1,32 @@
 /**
  * ABUAD SRC Portal — API entry point.
+ *
+ * Everything with a process-wide side effect lives here: binding a port, the
+ * signal handlers, the event-loop sampler, the moderation warm-up, and the
+ * database disconnect on shutdown.
+ *
+ * The application itself is built in src/app.js and imported. That split exists
+ * so the app can be obtained without starting any of the above — needed by the
+ * response-compatibility harness, and by the Hono port, which replaces the HTTP
+ * layer while keeping the routers. See the header of src/app.js.
+ *
+ * `app.listen()` below is unconditional, deliberately. A "only listen when run
+ * as the main module" guard is the idiomatic way to make an entry point
+ * importable, and it was rejected: if that detection is ever wrong on the
+ * deployment platform, the API starts and never binds, which is an outage caused
+ * by a convenience. Importing src/app.js is the supported way to get the app.
  */
 
 // env.js loads .env (relative to the backend folder) as a side effect of
 // being imported, so it must come before anything that reads process.env.
 import { env } from './src/config/env.js';
 
-import express from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
-import compression from 'compression';
-
+import app from './src/app.js';
 import { prisma } from './src/lib/prisma.js';
 import { logger } from './src/lib/logger.js';
-import { requestContext } from './src/middleware/requestContext.js';
-import { apiLimiter } from './src/middleware/rateLimiter.js';
-import { errorHandler, notFoundHandler } from './src/middleware/errorHandler.js';
-import authRoutes from './src/routes/authRoutes.js';
-import ticketRoutes from './src/routes/ticketRoutes.js';
-import departmentRoutes from './src/routes/departmentRoutes.js';
-import notificationRoutes from './src/routes/notificationRoutes.js';
-import adminRoutes from './src/routes/adminRoutes.js';
-import announcementRoutes from './src/routes/announcementRoutes.js';
-import uploadRoutes from './src/routes/uploadRoutes.js';
-import feedbackRoutes from './src/routes/feedbackRoutes.js';
-import clientErrorRoutes from './src/routes/clientErrorRoutes.js';
-import devRoutes from './src/routes/dev/index.js';
-import { maintenanceGuard } from './src/middleware/maintenance.js';
 import { warmPatternCache } from './src/lib/textModeration.js';
 import { BUILTIN_WORDLIST } from './src/config/moderationWordlist.js';
 import { startEventLoopSampler } from './src/services/devTelemetry.js';
-
-const app = express();
-
-// Render/Vercel/Fly sit behind a proxy — required for correct client IPs,
-// which rate limiting depends on.
-app.set('trust proxy', 1);
-
-app.use(helmet());
-app.use(compression());
-
-// First in the chain: everything downstream — including CORS rejections and
-// body-parser failures — should be attributable to a request id.
-app.use(requestContext);
-
-// CORS locked to an explicit allowlist (was previously wide open).
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow same-origin / curl / mobile webviews (no Origin header)
-      if (!origin) return callback(null, true);
-      if (env.cors.origins.includes(origin)) return callback(null, true);
-      return callback(new Error(`Origin not allowed by CORS: ${origin}`));
-    },
-    credentials: true,
-  })
-);
-
-// Payloads are small now that images go to Supabase Storage
-// instead of being inlined as base64.
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-
-/** Health check — also the keep-alive target that stops Supabase/Render idling. */
-app.get('/health', async (req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.json({ status: 'ok', db: 'connected', timestamp: new Date().toISOString() });
-  } catch (error) {
-    // Health checks are excluded from the access log, so an unreachable
-    // database would otherwise fail silently — the one case where this
-    // endpoint most needs to leave a trace.
-    req.log.error('health.db_unreachable', { err: error });
-    res.status(503).json({ status: 'degraded', db: 'unreachable' });
-  }
-});
-
-app.get('/', (_req, res) => {
-  res.json({ name: 'ABUAD SRC Portal API', version: '2.0.0', status: 'running' });
-});
-
-app.use('/api', apiLimiter);
-
-// Ahead of the routers so every mutating endpoint is covered without
-// each one remembering the check. Reads and staff always pass through.
-app.use('/api', maintenanceGuard);
-
-app.use('/api/auth', authRoutes);
-app.use('/api/tickets', ticketRoutes);
-app.use('/api/departments', departmentRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/announcements', announcementRoutes);
-app.use('/api/uploads', uploadRoutes);
-app.use('/api/feedback', feedbackRoutes);
-app.use('/api/admin', adminRoutes);
-
-/*
- * Browser crash reports.
- *
- * Deliberately not under /api/dev: the crashes worth seeing are the ones
- * happening to students, and a student cannot reach that prefix. Writing a
- * report is open to any visitor (rate-limited by IP, everything length-capped);
- * reading them stays DEV-only through the Global Error Log.
- */
-app.use('/api/client-errors', clientErrorRoutes);
-
-/*
- * Developer Tools.
- *
- * Mounted last among the API routers, which is cosmetic, and behind its own
- * authorisation boundary, which is not: routes/dev/index.js applies
- * `requireAuth, requireDev` with `router.use` before any handler, so every
- * endpoint under this prefix is DEV-only structurally rather than by each
- * handler remembering a middleware. See the header of that file for why the
- * guard is mounted once instead of repeated sixty times.
- *
- * Note what this prefix inherits from the lines above: `apiLimiter`, so the
- * console cannot be used to bypass rate limiting, and `maintenanceGuard`,
- * which DEV passes because DEV is staff — a maintainer must be able to use the
- * emergency controls to turn maintenance mode *off*.
- */
-app.use('/api/dev', devRoutes);
-
-app.use(notFoundHandler);
-app.use(errorHandler);
 
 const server = app.listen(env.port, () => {
   logger.info('server.started', { port: env.port, env: env.nodeEnv });
