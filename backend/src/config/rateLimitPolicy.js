@@ -79,6 +79,17 @@ export const LIMITERS = {
       'answer to credential stuffing here.',
   },
 
+  'auth.delete-account': {
+    name: 'auth.delete-account',
+    windowMs: 60 * 60 * 1000,
+    limit: 3,
+    keyBy: 'identity',
+    message: 'Too many account deletion attempts. Please try again later.',
+    why:
+      'Account deletion is rare and irreversible. Three attempts per hour is a ' +
+      'small safety budget for retries while bounding repeated destructive calls.',
+  },
+
   'auth.check-email': {
     name: 'auth.check-email',
     windowMs: 15 * 60 * 1000,

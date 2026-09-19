@@ -106,6 +106,14 @@ const DELTAS = [
       'Cloudinary URL, which never enforced the ticket visibility rules that the ' +
       'ticket_attachments RLS policy describes.',
   },
+  {
+    change: +1,
+    endpoint: 'DELETE /api/auth/me',
+    why:
+      'Added by the account-deletion feature in the current worktree. It is a ' +
+      'destructive authenticated action with its own limiter and therefore must be ' +
+      'tracked explicitly rather than silently changing the porting checklist.',
+  },
 ];
 
 const EXPECTED_TOTAL = DELTAS.reduce((total, d) => total + d.change, BASELINE_TOTAL);

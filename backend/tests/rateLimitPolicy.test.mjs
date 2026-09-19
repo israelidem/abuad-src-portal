@@ -23,8 +23,8 @@ import {
 } from '../src/config/rateLimitPolicy.js';
 
 describe('the policy table', () => {
-  it('declares all eleven limiters', () => {
-    assert.equal(ALL_LIMITERS.length, 11);
+  it('declares all twelve limiters', () => {
+    assert.equal(ALL_LIMITERS.length, 12);
   });
 
   /**

@@ -67,7 +67,7 @@ function RatingStars({ score }) {
 export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isStaff, isAdmin, user } = useAuth();
+  const { isAuthenticated, isAdmin, user } = useAuth();
   const toast = useToast();
 
 

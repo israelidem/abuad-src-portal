@@ -79,10 +79,6 @@ function CategoryPicker({ value, onChange, error }) {
   const [query, setQuery] = useState(CATEGORIES[value]?.label ?? value ?? '');
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    setQuery(CATEGORIES[value]?.label ?? value ?? '');
-  }, [value]);
-
   const needle = query.trim().toLowerCase();
   const matches = Object.entries(CATEGORIES).filter(([key, category]) =>
     !needle || key.toLowerCase().includes(needle) || category.label.toLowerCase().includes(needle)
@@ -327,6 +323,7 @@ export default function DepartmentManagement() {
   const [expanded, setExpanded] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [categoryPickerKey, setCategoryPickerKey] = useState(0);
 
   const load = useCallback(
     async (signal) => {
@@ -391,6 +388,7 @@ export default function DepartmentManagement() {
         )
       );
       setForm(EMPTY_FORM);
+      setCategoryPickerKey((key) => key + 1);
       toast.success(`${department.name} added.`);
     } catch (err) {
       setFieldErrors(err.fieldErrors ?? {});
@@ -533,6 +531,7 @@ export default function DepartmentManagement() {
               Category <span className="text-red-500">*</span>
             </label>
             <CategoryPicker
+              key={categoryPickerKey}
               value={form.category}
               onChange={(category) => setForm((p) => ({ ...p, category }))}
               error={fieldErrors.category}
