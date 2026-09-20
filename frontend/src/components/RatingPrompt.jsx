@@ -321,7 +321,7 @@ export default function RatingPrompt() {
             type="button"
             onClick={dismiss}
             aria-label="Not now"
-            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-slate-400 dark:hover:bg-slate-700"
+            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-slate-400 dark:hover:bg-slate-700"
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -354,7 +354,7 @@ export default function RatingPrompt() {
                 // h-12 w-12 — comfortably past the 44px touch minimum, which
                 // matters here because five targets sit side by side on a
                 // narrow phone.
-                className="flex h-12 w-12 items-center justify-center rounded-lg transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:hover:bg-slate-700"
+                className="flex h-12 w-12 items-center justify-center rounded-lg transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:hover:bg-slate-700"
               >
                 <Star
                   size={28}
@@ -396,7 +396,7 @@ export default function RatingPrompt() {
                     ? 'Tell us what was frustrating.'
                     : 'Anything you would like to see added.'
                 }
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
           )}
@@ -406,7 +406,7 @@ export default function RatingPrompt() {
               type="button"
               onClick={dismiss}
               disabled={submitting}
-              className="flex min-h-11 items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
+              className="flex min-h-11 items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700"
             >
               Not now
             </button>
@@ -415,7 +415,7 @@ export default function RatingPrompt() {
               // Disabled until a star is chosen: submitting zero stars would
               // be indistinguishable from a dismissal in the data.
               disabled={stars < 1 || submitting}
-              className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#006633] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#005229] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] focus-visible:ring-offset-2 disabled:opacity-60"
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60"
             >
               {submitting && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
               Submit rating

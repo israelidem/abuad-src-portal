@@ -181,7 +181,7 @@ function FeedbackTab() {
             onClick={() => selectTab(s)}
             className={`flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
               status === s
-                ? 'bg-[#006633] text-white'
+                ? 'bg-brand text-white'
                 : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
             }`}
           >
@@ -285,7 +285,7 @@ function FeedbackTab() {
                     href={getAttachmentUrl(item.screenshotPath)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-[#006633] hover:underline dark:text-green-400"
+                    className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-brand hover:underline dark:text-brand-light"
                   >
                     <ImageIcon size={14} aria-hidden="true" />
                     View screenshot
@@ -301,7 +301,7 @@ function FeedbackTab() {
                     type="button"
                     onClick={() => changeStatus(item.id, s)}
                     disabled={savingId === item.id}
-                    className="flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+                    className="flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
                   >
                     {savingId === item.id && (
                       <Loader2 size={12} className="animate-spin" aria-hidden="true" />
@@ -523,7 +523,7 @@ export default function FeedbackReview() {
             onClick={() => setTab(key)}
             className={`min-h-11 border-b-2 px-4 py-2 text-sm font-medium transition ${
               tab === key
-                ? 'border-[#006633] text-[#006633] dark:border-green-400 dark:text-green-400'
+                ? 'border-brand text-brand dark:border-brand-light dark:text-brand-light'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >

@@ -34,7 +34,7 @@ export default function ThemeToggle({ className = '' }) {
             aria-checked={active}
             title={label}
             onClick={() => setTheme(value)}
-            className={`rounded-md p-1.5 transition ${
+            className={`focus-ring rounded-md p-1.5 transition ${
               active
                 ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
                 : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'

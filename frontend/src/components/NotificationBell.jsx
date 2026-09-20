@@ -198,7 +198,7 @@ export default function NotificationBell() {
           // Pulled inside the button box (right-1.5/top-1.5 rather than
           // negative offsets) so the badge cannot overlap the adjacent
           // hamburger control in the tight mobile header.
-          <span className="pointer-events-none absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FAF92A] px-1 text-[10px] font-bold text-[#006633]">
+          <span className="pointer-events-none absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-brand">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -259,7 +259,7 @@ export default function NotificationBell() {
                 <button
                   type="button"
                   onClick={markAll}
-                  className="flex min-h-9 items-center gap-1 text-xs font-medium text-[#006633] hover:underline dark:text-green-400"
+                  className="flex min-h-9 items-center gap-1 text-xs font-medium text-brand hover:underline dark:text-brand-light"
                 >
                   <Check size={13} />
                   Mark all read
@@ -299,13 +299,13 @@ export default function NotificationBell() {
                     to={n.link ?? '/dashboard'}
                     onClick={() => openItem(n)}
                     className={`block px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800 ${
-                      n.isRead ? '' : 'bg-[#006633]/5'
+                      n.isRead ? '' : 'bg-brand/5'
                     }`}
                   >
                     <p className="flex items-start gap-2 text-sm font-medium text-slate-900 dark:text-white">
                       {!n.isRead && (
                         <span
-                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#006633]"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand"
                           aria-hidden="true"
                         />
                       )}

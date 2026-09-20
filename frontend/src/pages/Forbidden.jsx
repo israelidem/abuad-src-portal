@@ -22,7 +22,7 @@ export default function Forbidden() {
       </p>
       <Link
         to="/dashboard"
-        className="rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+        className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
       >
         Back to dashboard
       </Link>

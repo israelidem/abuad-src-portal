@@ -542,7 +542,7 @@ function AccountInspectorPanel() {
                         render: (row) => (
                           <Link
                             to={`/dev/report-inspector?id=${encodeURIComponent(row.ticketNumber)}`}
-                            className="font-mono text-xs text-[#006633] underline dark:text-green-400"
+                            className="font-mono text-xs text-brand underline dark:text-brand-light"
                           >
                             {row.ticketNumber}
                           </Link>

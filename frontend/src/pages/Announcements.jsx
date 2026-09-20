@@ -12,8 +12,8 @@ import { announcementApi } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { timeAgo } from '../lib/constants.js';
-import { Spinner } from '../components/Spinner.jsx';
 import UserName from '../components/UserName.jsx';
+import { Button, Card, ConfirmDialog, Field, inputClasses } from '../components/ui';
 
 function Poll({ poll, onVoted }) {
   const toast = useToast();
@@ -53,16 +53,16 @@ function Poll({ poll, onVoted }) {
               type="button"
               disabled={!poll.isActive || busy}
               onClick={() => vote(option.id)}
-              className={`relative w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm transition ${
+              className={`focus-ring relative w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm transition ${
                 isMine
-                  ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-950/40'
+                  ? 'border-brand bg-brand/10 dark:border-brand-light dark:bg-brand/20'
                   : 'border-slate-200 hover:border-slate-300 dark:border-slate-700'
               } ${!poll.isActive ? 'cursor-default' : ''}`}
             >
               {showResults && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-y-0 left-0 bg-blue-100/60 transition-all dark:bg-blue-900/30"
+                  className="absolute inset-y-0 left-0 bg-brand/15 transition-all dark:bg-brand/25"
                   style={{ width: `${pct}%` }}
                 />
               )}
@@ -125,67 +125,58 @@ function Composer({ onCreated }) {
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mb-6 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-      >
+      <Button type="button" onClick={() => setOpen(true)} className="mb-6">
         New announcement
-      </button>
+      </Button>
     );
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="mb-6 space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
-    >
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="Title"
-        required
-        minLength={3}
-        maxLength={150}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-      />
-      <textarea
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder="What do students need to know?"
-        required
-        minLength={3}
-        maxLength={5000}
-        rows={4}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-      />
+    <Card as="form" onSubmit={submit} padding="md" className="mb-6 space-y-3">
+      <Field label="Title" htmlFor="announcement-title" required>
+        <input
+          id="announcement-title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Title"
+          required
+          minLength={3}
+          maxLength={150}
+          className={inputClasses()}
+        />
+      </Field>
+      <Field label="Body" htmlFor="announcement-body" required>
+        <textarea
+          id="announcement-body"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="What do students need to know?"
+          required
+          minLength={3}
+          maxLength={5000}
+          rows={4}
+          className={inputClasses()}
+        />
+      </Field>
       <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
         <input
           type="checkbox"
           checked={isPinned}
           onChange={(e) => setIsPinned(e.target.checked)}
-          className="rounded border-slate-300 dark:border-slate-700"
+          className="focus-ring rounded border-slate-300 text-brand focus:ring-brand dark:border-slate-700"
         />
         Pin to the top
       </label>
 
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-        >
-          {saving ? <Spinner size="sm" /> : 'Publish'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-        >
+        <Button type="submit" loading={saving}>
+          {saving ? 'Publishing…' : 'Publish'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
           Cancel
-        </button>
+        </Button>
       </div>
-    </form>
+    </Card>
   );
 }
 
@@ -202,6 +193,7 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
   const [title, setTitle] = useState(announcement.title);
   const [body, setBody] = useState(announcement.body);
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Counts down from the server's figure, captured once on mount.
   const [remaining, setRemaining] = useState(announcement.editWindowMs ?? 0);
@@ -246,9 +238,6 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
   };
 
   const remove = async () => {
-    // Deleting removes it for everyone who was notified, so make them mean it.
-    if (!window.confirm('Delete this announcement? This cannot be undone.')) return;
-
     setBusy(true);
     try {
       await announcementApi.remove(announcement.id);
@@ -257,6 +246,7 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
     } catch (err) {
       toast.error(err.displayMessage);
       setBusy(false);
+      throw err; // keep the dialog open on failure
     }
   };
 
@@ -268,7 +258,8 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
           onChange={(e) => setTitle(e.target.value)}
           maxLength={150}
           required
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          aria-label="Announcement title"
+          className={inputClasses()}
         />
         <textarea
           value={body}
@@ -276,27 +267,25 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
           rows={4}
           maxLength={5000}
           required
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          aria-label="Announcement body"
+          className={inputClasses()}
         />
         <div className="flex gap-2">
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-[#006633] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60"
-          >
+          <Button type="submit" size="sm" loading={busy}>
             {busy ? 'Saving…' : 'Save'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setEditing(false);
               setTitle(announcement.title);
               setBody(announcement.body);
             }}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700 dark:text-slate-300"
           >
             Cancel
-          </button>
+          </Button>
         </div>
       </form>
     );
@@ -309,7 +298,7 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="text-xs font-medium text-[#006633] hover:underline dark:text-green-400"
+            className="focus-ring text-xs font-medium text-brand hover:underline dark:text-brand-light"
           >
             Edit
           </button>
@@ -325,12 +314,21 @@ function AnnouncementActions({ announcement, onUpdated, onDeleted }) {
 
       <button
         type="button"
-        onClick={remove}
+        onClick={() => setConfirmOpen(true)}
         disabled={busy}
-        className="ml-auto text-xs font-medium text-red-600 hover:underline disabled:opacity-60 dark:text-red-400"
+        className="focus-ring ml-auto text-xs font-medium text-red-600 hover:underline disabled:opacity-60 dark:text-red-400"
       >
         Delete
       </button>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={remove}
+        title="Delete this announcement?"
+        description="This removes it for everyone who was notified. This cannot be undone."
+        confirmLabel="Delete"
+      />
     </div>
   );
 }
@@ -378,15 +376,24 @@ export default function Announcements() {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-16">
-        <Spinner size="lg" />
+      <div className="mx-auto max-w-3xl py-8" role="status" aria-busy="true" aria-label="Loading announcements">
+        <div className="mb-6 h-8 w-48 animate-pulse rounded bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+        <div className="space-y-4">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Card key={i} padding="md" aria-hidden="true">
+              <div className="h-5 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="mt-3 h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="mt-2 h-4 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+            </Card>
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="mx-auto max-w-3xl py-8">
-      <h1 className="mb-6 text-2xl font-bold text-slate-900 dark:text-white">
+      <h1 className="mb-6 text-2xl font-semibold text-slate-900 dark:text-white">
         Announcements
       </h1>
 
@@ -401,10 +408,7 @@ export default function Announcements() {
       ) : (
         <div className="space-y-4">
           {announcements.map((a) => (
-            <article
-              key={a.id}
-              className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
-            >
+            <Card as="article" key={a.id}>
               <div className="flex items-start justify-between gap-4">
                 <h2 className="font-semibold text-slate-900 dark:text-white">
                   {a.isPinned && <span aria-label="Pinned">📌 </span>}
@@ -455,7 +459,7 @@ export default function Announcements() {
                   }
                 />
               )}
-            </article>
+            </Card>
           ))}
         </div>
       )}

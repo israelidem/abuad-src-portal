@@ -142,7 +142,7 @@ function ReportInspectorPanel() {
                             setReference(row.ticketNumber);
                             setSelected(row.ticketNumber);
                           }}
-                          className="font-mono text-xs text-[#006633] underline dark:text-green-400"
+                          className="font-mono text-xs text-brand underline dark:text-brand-light"
                         >
                           {row.ticketNumber}
                         </button>
@@ -586,7 +586,7 @@ function AuditPanel() {
                     row.requestId ? (
                       <Link
                         to={`/dev/trace?id=${encodeURIComponent(row.requestId)}`}
-                        className="font-mono text-[0.7rem] text-[#006633] underline dark:text-green-400"
+                        className="font-mono text-[0.7rem] text-brand underline dark:text-brand-light"
                       >
                         {row.requestId.slice(0, 8)}…
                       </Link>

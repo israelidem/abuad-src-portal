@@ -71,7 +71,7 @@ const inputClassForField = (error) =>
   `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
     error
       ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
-      : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633] dark:border-slate-700'
+      : 'border-slate-300 focus:border-brand focus:ring-brand dark:border-slate-700'
   }`;
 
 /** Searchable/typeable picker for the fixed ticket-category vocabulary. */
@@ -294,7 +294,7 @@ function StaffPanel({ department, allStaff, onChanged }) {
               type="button"
               onClick={add}
               disabled={busy || !selected}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-[#006633] px-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50"
             >
               {busy ? <Spinner size="sm" /> : <UserPlus size={14} />}
               Add
@@ -476,14 +476,14 @@ export default function DepartmentManagement() {
     `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
       fieldErrors[field]
         ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
-        : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633] dark:border-slate-700'
+        : 'border-slate-300 focus:border-brand focus:ring-brand dark:border-slate-700'
     }`;
 
   return (
     <div className="mx-auto max-w-4xl py-8">
       <div className="mb-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-white">
-          <Building2 size={22} className="text-[#006633]" />
+          <Building2 size={22} className="text-brand" />
           Departments
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
@@ -497,7 +497,7 @@ export default function DepartmentManagement() {
         className="mb-8 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
       >
         <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-          <Plus size={17} className="text-[#006633]" />
+          <Plus size={17} className="text-brand" />
           Add a department
         </h2>
 
@@ -573,7 +573,7 @@ export default function DepartmentManagement() {
           <button
             type="submit"
             disabled={creating || !form.name.trim()}
-            className="rounded-lg bg-[#006633] px-5 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
+            className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {creating ? 'Adding…' : 'Add department'}
           </button>

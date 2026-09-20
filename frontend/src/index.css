@@ -10,6 +10,72 @@
 
 /*
  * ------------------------------------------------------------
+ * Design tokens
+ * ------------------------------------------------------------
+ *
+ * The brand was previously a magic string — `#006633` was hand-typed into
+ * ~15 files, and dark mode reached for an ad-hoc `dark:text-green-400`
+ * wherever the forest green would have been too dark to read on a slate-950
+ * surface. Registering the palette here with Tailwind v4's `@theme` turns
+ * those into first-class utilities (`bg-brand`, `text-brand`, `ring-brand`,
+ * `text-brand-light`, `bg-accent`), so the colour is defined once and dark
+ * mode has a real, named lighter green instead of a guess.
+ *
+ * - brand        forest green, primary actions and links (light surfaces)
+ * - brand-hover  a hair darker, for :hover without relying on brightness()
+ * - brand-light  the readable green for text/links on dark surfaces
+ * - accent       the brand yellow, used deliberately as a highlight
+ */
+@theme {
+  --color-brand: #006633;
+  --color-brand-hover: #00552b;
+  --color-brand-light: #34d399;
+  --color-accent: #faf92a;
+  --color-accent-hover: #e6e500;
+
+  /*
+   * A distinct heading stack so titles do not read as the default UI font.
+   * System-native rather than a web font on purpose: the app ships a strict
+   * CSP (see scripts/generate-headers.mjs) and preconnects only to the API
+   * and Supabase, so pulling a font from a third origin would either be
+   * blocked or add a render-blocking origin on mobile data. This gives
+   * headings their own character at zero network cost.
+   */
+  --font-display:
+    'Segoe UI', ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/*
+ * Headings pick up the display stack and slightly tighter tracking, so the
+ * type scale reads as intentional rather than as browser defaults.
+ */
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.011em;
+}
+
+/*
+ * One focus treatment for the whole app.
+ *
+ * Focus styling was previously present on some controls (Moderation's tabs)
+ * and absent on most (segmented controls, search inputs, pagination). This
+ * utility is the single affordance every interactive element can opt into,
+ * keyboard-only via `:focus-visible` so a pointer click stays quiet.
+ */
+@utility focus-ring {
+  outline: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+}
+
+/*
+ * ------------------------------------------------------------
  * Viewport containment
  * ------------------------------------------------------------
  *

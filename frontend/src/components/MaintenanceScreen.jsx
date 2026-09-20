@@ -50,7 +50,7 @@ export default function MaintenanceScreen({ portalName, message, description }) 
             className="absolute inset-2 rounded-full border border-dashed border-emerald-300/40 motion-safe:animate-spin"
             style={{ animationDuration: '14s', animationDirection: 'reverse' }}
           />
-          <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-[#006633] shadow-lg shadow-emerald-900/40">
+          <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-brand shadow-lg shadow-emerald-900/40">
             <Wrench
               size={30}
               aria-hidden="true"

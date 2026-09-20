@@ -282,7 +282,7 @@ function ApiTesterPanel() {
                         setPath(row.path);
                         setResult(null);
                       }}
-                      className="font-mono text-xs text-[#006633] underline dark:text-green-400"
+                      className="font-mono text-xs text-brand underline dark:text-brand-light"
                     >
                       {row.path}
                     </button>
@@ -593,7 +593,7 @@ function ConnectionsPanel() {
                         ? 'bg-red-400'
                         : value > 400
                           ? 'bg-amber-400'
-                          : 'bg-[#006633]'
+                          : 'bg-brand'
                   }`}
                 />
               ))}

@@ -222,7 +222,7 @@ export default function Feedback() {
           To raise a complaint for the SRC to act on,{' '}
           <Link
             to="/tickets/new"
-            className="font-medium text-[#006633] underline decoration-dotted underline-offset-2 hover:no-underline dark:text-green-400"
+            className="font-medium text-brand underline decoration-dotted underline-offset-2 hover:no-underline dark:text-brand-light"
           >
             submit a ticket instead
           </Link>
@@ -250,9 +250,9 @@ export default function Feedback() {
             {CATEGORIES.map(({ value, label, icon: Icon, hint }) => (
               <label
                 key={value}
-                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition focus-within:ring-2 focus-within:ring-[#006633] ${
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition focus-within:ring-2 focus-within:ring-brand ${
                   category === value
-                    ? 'border-[#006633] bg-[#006633]/5 dark:border-green-400 dark:bg-green-400/10'
+                    ? 'border-brand bg-brand/5 dark:border-brand-light dark:bg-brand-light/10'
                     : 'border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600'
                 }`}
               >
@@ -269,7 +269,7 @@ export default function Feedback() {
                   aria-hidden="true"
                   className={
                     category === value
-                      ? 'mt-0.5 shrink-0 text-[#006633] dark:text-green-400'
+                      ? 'mt-0.5 shrink-0 text-brand dark:text-brand-light'
                       : 'mt-0.5 shrink-0 text-slate-400'
                   }
                 />
@@ -312,7 +312,7 @@ export default function Feedback() {
                 ? 'e.g. Let students filter tickets by department'
                 : 'e.g. Notification bell missing on my phone'
             }
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
           />
           {fieldErrors.subject && (
             <p id="feedback-subject-error" role="alert" className="mt-1.5 text-xs text-red-600 dark:text-red-400">
@@ -340,7 +340,7 @@ export default function Feedback() {
             }
             aria-invalid={fieldErrors.description ? 'true' : undefined}
             placeholder="What did you do, what happened, and what did you expect instead?"
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
           />
           {fieldErrors.description ? (
             <p id="feedback-description-error" role="alert" className="mt-1.5 text-xs text-red-600 dark:text-red-400">
@@ -385,7 +385,7 @@ export default function Feedback() {
           type="submit"
           disabled={submitting}
           // min-h-11 keeps the touch target at the 44px minimum on mobile.
-          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#006633] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#005229] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto"
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto"
         >
           {submitting ? (
             <>

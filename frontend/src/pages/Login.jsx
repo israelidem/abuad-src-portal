@@ -75,7 +75,7 @@ export default function Login() {
               autoComplete="email"
               autoFocus
               placeholder="you@abuad.edu.ng"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700"
             />
           </div>
 
@@ -91,7 +91,7 @@ export default function Login() {
                 onChange={update('password')}
                 required
                 autoComplete="current-password"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700"
               />
               <button
                 type="button"
@@ -105,7 +105,7 @@ export default function Login() {
           </div>
 
           <div className="text-right">
-            <Link to="/forgot-password" className="text-sm text-[#006633] hover:underline">
+            <Link to="/forgot-password" className="text-sm text-brand hover:underline">
               Forgot your password?
             </Link>
           </div>
@@ -113,7 +113,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#006633] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {submitting && <Spinner size="sm" />}
             {submitting ? 'Signing in…' : 'Sign in'}
@@ -122,7 +122,7 @@ export default function Login() {
 
         <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
           Don&apos;t have an account?{' '}
-          <Link to="/signup" className="font-medium text-[#006633] hover:underline">
+          <Link to="/signup" className="font-medium text-brand hover:underline">
             Create one
           </Link>
         </p>

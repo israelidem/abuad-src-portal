@@ -54,7 +54,7 @@ export default function Dashboard() {
         </div>
         <Link
           to="/tickets/new"
-          className="flex items-center gap-2 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+          className="focus-ring flex min-h-11 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
         >
           <PlusCircle size={16} />
           Report an issue
@@ -87,7 +87,7 @@ export default function Dashboard() {
           </p>
           <Link
             to="/tickets/new"
-            className="inline-block rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+            className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
           >
             Report your first issue
           </Link>
@@ -100,7 +100,7 @@ export default function Dashboard() {
             ))}
           </div>
           <div className="mt-6 text-center">
-            <Link to="/tickets" className="text-sm font-medium text-[#006633] hover:underline">
+            <Link to="/tickets" className="focus-ring text-sm font-medium text-brand hover:underline dark:text-brand-light">
               Browse all campus issues →
             </Link>
           </div>

@@ -10,12 +10,13 @@
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, AlertCircle, CheckCircle, Info, Lock } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle, Info, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { authApi } from '../lib/api.js';
 import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import { Spinner } from '../components/Spinner.jsx';
 import Logo from '../components/Logo.jsx';
+import { Alert, Button, Card, Field, inputClasses } from '../components/ui';
 
 /*
  * Every field here is now required (requirement 6). The three identity
@@ -175,9 +176,9 @@ export default function Signup() {
   if (!signupOpen) {
     return (
       <div className="mx-auto max-w-md py-8">
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <Card padding="lg" className="text-center shadow-sm">
           <Logo size="lg" onLight className="mx-auto mb-4" />
-          <Lock size={32} className="mx-auto mb-4 text-amber-600 dark:text-amber-400" />
+          <Lock size={32} className="mx-auto mb-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <h1 className="mb-2 text-xl font-semibold text-slate-900 dark:text-white">
             Registration currently closed
           </h1>
@@ -190,11 +191,11 @@ export default function Signup() {
           </p>
           <Link
             to="/login"
-            className="inline-block rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+            className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
           >
             Go to sign in
           </Link>
-        </div>
+        </Card>
       </div>
     );
   }
@@ -202,54 +203,35 @@ export default function Signup() {
   if (done) {
     return (
       <div className="mx-auto max-w-md py-8">
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <CheckCircle size={40} className="mx-auto mb-4 text-green-600 dark:text-green-400" />
+        <Card padding="lg" className="text-center shadow-sm">
+          <CheckCircle size={40} className="mx-auto mb-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           <h1 className="mb-2 text-xl font-semibold text-slate-900 dark:text-white">Almost there</h1>
           <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">{done}</p>
           <Link
             to="/login"
-            className="inline-block rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+            className="focus-ring inline-flex min-h-11 items-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
           >
             Go to sign in
           </Link>
-        </div>
+        </Card>
       </div>
     );
   }
 
-  const inputClass = (field) =>
-    `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
-      fieldErrors[field]
-        ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
-        : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633]'
-    }`;
-
   return (
     <div className="mx-auto max-w-md py-8">
-      <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <Card padding="lg" className="shadow-sm">
         <Logo size="lg" onLight className="mx-auto mb-4" />
         <h1 className="mb-1 text-2xl font-semibold text-slate-900 dark:text-white">Create your account</h1>
         <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">
           Report campus issues and follow them through to resolution.
         </p>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
-          >
-            <AlertCircle size={16} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error && <Alert tone="error" className="mb-4">{error}</Alert>}
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {FIELDS.map(({ name, label, type, required, placeholder, autoComplete }) => (
-            <div key={name}>
-              <label htmlFor={name} className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                {label}
-                {required && <span className="text-red-500"> *</span>}
-              </label>
+            <Field key={name} label={label} htmlFor={name} required={required} error={fieldErrors[name]}>
               <input
                 id={name}
                 type={type}
@@ -260,20 +242,12 @@ export default function Signup() {
                 autoComplete={autoComplete}
                 aria-invalid={Boolean(fieldErrors[name])}
                 aria-describedby={fieldErrors[name] ? `${name}-error` : undefined}
-                className={inputClass(name)}
+                className={inputClasses({ invalid: Boolean(fieldErrors[name]) })}
               />
-              {fieldErrors[name] && (
-                <p id={`${name}-error`} className="mt-1 text-xs text-red-600 dark:text-red-400">
-                  {fieldErrors[name]}
-                </p>
-              )}
-            </div>
+            </Field>
           ))}
 
-          <div>
-            <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Email address <span className="text-red-500">*</span>
-            </label>
+          <Field label="Email address" htmlFor="email" required error={fieldErrors.email}>
             <input
               id="email"
               type="email"
@@ -284,21 +258,18 @@ export default function Signup() {
               autoComplete="email"
               placeholder="you@abuad.edu.ng"
               aria-invalid={Boolean(fieldErrors.email)}
-              className={inputClass('email')}
+              aria-describedby={fieldErrors.email ? 'email-error' : undefined}
+              className={inputClasses({ invalid: Boolean(fieldErrors.email) })}
             />
-            {fieldErrors.email && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors.email}</p>}
             {emailHint && !emailHint.allowed && (
-              <p className="mt-1 flex items-start gap-1 text-xs text-amber-700">
-                <Info size={13} className="mt-0.5 shrink-0" />
+              <p className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
+                <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
                 {emailHint.reason}
               </p>
             )}
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Password <span className="text-red-500">*</span>
-            </label>
+          <Field label="Password" htmlFor="password" required error={fieldErrors.password}>
             <div className="relative">
               <input
                 id="password"
@@ -309,12 +280,13 @@ export default function Signup() {
                 minLength={8}
                 autoComplete="new-password"
                 aria-describedby="password-help"
-                className={`${inputClass('password')} pr-10`}
+                aria-invalid={Boolean(fieldErrors.password)}
+                className={`${inputClasses({ invalid: Boolean(fieldErrors.password) })} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:text-slate-500"
+                className="focus-ring absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:text-slate-500"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -323,28 +295,20 @@ export default function Signup() {
             <p id="password-help" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               At least 8 characters.
             </p>
-            {fieldErrors.password && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors.password}</p>
-            )}
-          </div>
+          </Field>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#006633] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {submitting && <Spinner size="sm" />}
+          <Button type="submit" size="lg" loading={submitting}>
             {submitting ? 'Creating account…' : 'Create account'}
-          </button>
+          </Button>
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-[#006633] hover:underline">
+          <Link to="/login" className="font-medium text-brand hover:underline dark:text-brand-light">
             Sign in
           </Link>
         </p>
-      </div>
+      </Card>
     </div>
   );
 }

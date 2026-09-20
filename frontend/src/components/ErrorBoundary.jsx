@@ -125,7 +125,7 @@ export default class ErrorBoundary extends Component {
             <button
               type="button"
               onClick={() => window.location.assign('/')}
-              className="min-h-11 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+              className="min-h-11 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
             >
               Go home
             </button>

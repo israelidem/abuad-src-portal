@@ -391,7 +391,7 @@ export default function OnboardingTour() {
         {/* The ring around the target itself, in the portal's accent yellow so
             it reads against both the green header and a white page. */}
         <div
-          className="absolute rounded-lg ring-2 ring-[#FAF92A]"
+          className="absolute rounded-lg ring-2 ring-accent"
           style={{
             top: rect.top - 2,
             left: rect.left - 2,
@@ -447,7 +447,7 @@ export default function OnboardingTour() {
             <button
               type="button"
               onClick={next}
-              className="flex min-h-9 items-center gap-1.5 rounded-lg bg-[#006633] px-3 text-xs font-semibold text-white hover:brightness-110"
+              className="flex min-h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-semibold text-white hover:brightness-110"
             >
               {index + 1 === steps.length ? 'Done' : 'Next'}
               {index + 1 < steps.length && <ArrowRight size={13} />}

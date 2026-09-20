@@ -65,7 +65,7 @@ export default function DevToolView() {
         </p>
         <Link
           to="/dev"
-          className="mt-4 inline-block rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white"
+          className="mt-4 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"
         >
           Command Center
         </Link>
@@ -81,7 +81,7 @@ export default function DevToolView() {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white">
-              <tool.icon size={18} className="shrink-0 text-[#006633]" aria-hidden="true" />
+              <tool.icon size={18} className="shrink-0 text-brand" aria-hidden="true" />
               {tool.name}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{tool.blurb}</p>

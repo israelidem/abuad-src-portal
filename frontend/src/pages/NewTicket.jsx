@@ -167,7 +167,7 @@ export default function NewTicket() {
     `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
       fieldErrors[field]
         ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
-        : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633] dark:border-slate-700'
+        : 'border-slate-300 focus:border-brand focus:ring-brand dark:border-slate-700'
     } dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500`;
 
   const remaining = MIN_DESCRIPTION - form.description.trim().length;
@@ -367,7 +367,7 @@ export default function NewTicket() {
                 key={option.value}
                 className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                   selected
-                    ? 'border-[#006633] bg-[#006633]/[0.06]'
+                    ? 'border-brand bg-brand/[0.06]'
                     : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-slate-600'
                 }`}
               >
@@ -377,7 +377,7 @@ export default function NewTicket() {
                   value={option.value}
                   checked={selected}
                   onChange={() => setForm((prev) => ({ ...prev, privacy: option.value }))}
-                  className="mt-0.5 h-4 w-4 border-slate-300 text-[#006633] focus:ring-[#006633] dark:border-slate-700"
+                  className="mt-0.5 h-4 w-4 border-slate-300 text-brand focus:ring-brand dark:border-slate-700"
                 />
                 <span className="text-sm">
                   <span className="font-medium text-slate-800 dark:text-slate-100">{option.label}</span>
@@ -400,7 +400,7 @@ export default function NewTicket() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex items-center gap-2 rounded-lg bg-[#006633] px-5 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
+            className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {submitting && <Spinner size="sm" />}
             {stage || 'Submit report'}

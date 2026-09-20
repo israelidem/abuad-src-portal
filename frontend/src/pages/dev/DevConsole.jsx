@@ -58,7 +58,7 @@ function ToolLink({ tool, onNavigate, needsAttention }) {
       className={({ isActive }) =>
         `flex min-h-11 items-start gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors sm:min-h-9 ${
           isActive
-            ? 'bg-[#006633]/10 font-semibold text-[#006633] dark:bg-[#006633]/25 dark:text-green-300'
+            ? 'bg-brand/10 font-semibold text-brand dark:bg-brand/25 dark:text-green-300'
             : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
         }`
       }
@@ -108,7 +108,7 @@ function Sidebar({ query, setQuery, onNavigate, attentionTools }) {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search 35 tools…"
             aria-label="Search developer tools"
-            className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-white"
           />
         </div>
         {searching && (
@@ -261,7 +261,7 @@ export default function DevConsole() {
           onRetry={() => setAccess({ state: 'checking', error: null })}
         />
         <p className="mt-4 text-center text-sm text-slate-500 dark:text-slate-400">
-          <Link to="/dashboard" className="text-[#006633] underline">
+          <Link to="/dashboard" className="text-brand underline">
             Back to the portal
           </Link>
         </p>
@@ -277,7 +277,7 @@ export default function DevConsole() {
       <header className="mb-4 lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-white dark:border-slate-700">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#006633]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand">
               <Terminal size={16} aria-hidden="true" />
             </span>
             <div className="min-w-0">

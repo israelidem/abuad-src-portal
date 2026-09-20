@@ -50,7 +50,7 @@ export default function ForgotPassword() {
           </p>
           <Link
             to="/login"
-            className="inline-block rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110"
+            className="inline-block rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover"
           >
             Back to sign in
           </Link>
@@ -62,7 +62,7 @@ export default function ForgotPassword() {
   return (
     <div className="mx-auto max-w-md py-8">
       <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <Mail size={32} className="mb-4 text-[#006633]" aria-hidden="true" />
+          <Mail size={32} className="mb-4 text-brand" aria-hidden="true" />
         <h1 className="mb-1 text-2xl font-semibold text-slate-900 dark:text-white">Reset your password</h1>
         <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">
           Enter your email address and we&apos;ll send you a link to set a new one.
@@ -92,14 +92,14 @@ export default function ForgotPassword() {
               autoFocus
               autoComplete="email"
               placeholder="you@abuad.edu.ng"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#006633] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {submitting && <Spinner size="sm" />}
             {submitting ? 'Sending…' : 'Send reset link'}
@@ -108,7 +108,7 @@ export default function ForgotPassword() {
 
         <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
           Remembered it?{' '}
-          <Link to="/login" className="font-medium text-[#006633] hover:underline">
+          <Link to="/login" className="font-medium text-brand hover:underline">
             Sign in
           </Link>
         </p>

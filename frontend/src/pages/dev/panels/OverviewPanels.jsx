@@ -246,7 +246,7 @@ function CommandCenter() {
                         row.requestId ? (
                           <Link
                             to={`/dev/trace?id=${encodeURIComponent(row.requestId)}`}
-                            className="font-mono text-[0.7rem] text-[#006633] underline dark:text-green-400"
+                            className="font-mono text-[0.7rem] text-brand underline dark:text-brand-light"
                           >
                             {row.requestId.slice(0, 8)}…
                           </Link>
@@ -327,11 +327,11 @@ function CommandCenter() {
                           <Link
                             key={tool.id}
                             to={`/dev/${tool.id}`}
-                            className="group flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-[#006633] dark:border-slate-800 dark:bg-slate-950/40 dark:hover:border-[#006633]"
+                            className="group flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-brand dark:border-slate-800 dark:bg-slate-950/40 dark:hover:border-brand"
                           >
                             <tool.icon
                               size={15}
-                              className="mt-0.5 shrink-0 text-slate-400 group-hover:text-[#006633]"
+                              className="mt-0.5 shrink-0 text-slate-400 group-hover:text-brand"
                               aria-hidden="true"
                             />
                             <span className="min-w-0">

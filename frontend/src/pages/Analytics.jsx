@@ -221,15 +221,21 @@ export default function Analytics() {
   return (
     <div className="mx-auto max-w-6xl py-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Analytics</h1>
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Analytics</h1>
 
-        <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+        <div
+          role="radiogroup"
+          aria-label="Time window"
+          className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+        >
           {WINDOWS.map((w) => (
             <button
               key={w}
               type="button"
+              role="radio"
+              aria-checked={days === w}
               onClick={() => setDays(w)}
-              className={`rounded-md px-3 py-1 text-sm transition ${
+              className={`focus-ring rounded-md px-3 py-1 text-sm transition ${
                 days === w
                   ? 'bg-white font-medium text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'

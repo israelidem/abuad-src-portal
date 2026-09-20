@@ -509,7 +509,7 @@ function EnvironmentPanel() {
           <div className="space-y-4">
             <Panel title="Disclosure policy" tone="default">
               <div className="flex items-start gap-2">
-                <KeyRound size={16} className="mt-0.5 shrink-0 text-[#006633]" aria-hidden="true" />
+                <KeyRound size={16} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
                 <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   {data.policy}
                 </p>

@@ -162,9 +162,9 @@ export default function Moderation() {
               role="tab"
               aria-selected={active}
               onClick={() => setView(v.value)}
-              className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+              className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
                 active
-                  ? 'bg-[#006633] text-white'
+                  ? 'bg-brand text-white'
                   : 'border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
               }`}
             >
@@ -218,7 +218,7 @@ export default function Moderation() {
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Link
                     to={`/tickets/${ticket.id}`}
-                    className="font-mono text-sm font-semibold text-[#006633] hover:underline dark:text-green-400"
+                    className="font-mono text-sm font-semibold text-brand hover:underline dark:text-brand-light"
                   >
                     {ticket.ticketNumber}
                   </Link>
@@ -277,7 +277,7 @@ export default function Moderation() {
                       required
                       minLength={10}
                       placeholder="e.g. Repeated targeted harassment of a named student."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       Your name, the reason and the time are recorded permanently.

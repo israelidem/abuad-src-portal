@@ -55,29 +55,45 @@ export default function Home() {
 
   return (
     <div>
-      <section className="rounded-2xl bg-[#006633] px-6 py-14 text-center text-white sm:px-12">
-        <h1 className="mx-auto mb-4 max-w-2xl text-3xl font-bold leading-tight sm:text-4xl">
-          Campus problems, tracked until they&apos;re fixed
-        </h1>
-        <p className="mx-auto mb-8 max-w-xl text-white/85">
-          Report an issue to the Students&apos; Representative Council and follow it from submission
-          to resolution.
-        </p>
+      {/*
+        Hero.
 
-        <div className="flex flex-wrap justify-center gap-3">
-          <Link
-            to={isAuthenticated ? '/tickets/new' : '/signup'}
-            className="flex items-center gap-2 rounded-lg bg-[#FAF92A] px-6 py-3 text-sm font-semibold text-[#006633] hover:brightness-95"
-          >
-            {isAuthenticated ? 'Report an issue' : 'Get started'}
-            <ArrowRight size={16} />
-          </Link>
-          <Link
-            to="/tickets"
-            className="rounded-lg border border-white/30 px-6 py-3 text-sm font-semibold hover:bg-white/10"
-          >
-            Browse issues
-          </Link>
+        Previously a flat forest-green block. Now a deeper gradient with a
+        subtle radial highlight and a thin accent-yellow rule under the
+        heading, so the one place the brand's two colours meet reads as a
+        deliberate identity rather than a coloured rectangle. The gradient and
+        overlay are pure CSS — no image, no extra request.
+      */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand to-brand-hover px-6 py-16 text-center text-white sm:px-12">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(250,249,42,0.14),transparent_55%)]"
+        />
+        <div className="relative">
+          <h1 className="mx-auto mb-4 max-w-2xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
+            Campus problems, tracked until they&apos;re fixed
+          </h1>
+          <span aria-hidden="true" className="mx-auto mb-6 block h-1 w-16 rounded-full bg-accent" />
+          <p className="mx-auto mb-8 max-w-xl text-white/85">
+            Report an issue to the Students&apos; Representative Council and follow it from submission
+            to resolution.
+          </p>
+
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link
+              to={isAuthenticated ? '/tickets/new' : '/signup'}
+              className="focus-ring flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-brand shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-accent-hover"
+            >
+              {isAuthenticated ? 'Report an issue' : 'Get started'}
+              <ArrowRight size={16} />
+            </Link>
+            <Link
+              to="/tickets"
+              className="focus-ring rounded-lg border border-white/30 px-6 py-3 text-sm font-semibold hover:bg-white/10"
+            >
+              Browse issues
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -92,7 +108,7 @@ export default function Home() {
               key={label}
               className="rounded-xl border border-slate-200 bg-white p-5 text-center dark:border-slate-800 dark:bg-slate-900"
             >
-              <dd className="text-2xl font-bold text-[#006633]">{value ?? 0}</dd>
+              <dd className="text-2xl font-bold text-brand dark:text-brand-light">{value ?? 0}</dd>
               <dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{label}</dt>
             </div>
           ))}
@@ -101,8 +117,13 @@ export default function Home() {
 
       <section className="mt-10 grid gap-5 sm:grid-cols-3">
         {POINTS.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-            <Icon size={24} className="mb-3 text-[#006633]" aria-hidden="true" />
+          <div
+            key={title}
+            className="rounded-xl border border-slate-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          >
+            <span className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-brand/10 text-brand dark:bg-brand-light/10 dark:text-brand-light">
+              <Icon size={22} aria-hidden="true" />
+            </span>
             <h2 className="mb-1 font-semibold text-slate-900 dark:text-white">{title}</h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">{body}</p>
           </div>

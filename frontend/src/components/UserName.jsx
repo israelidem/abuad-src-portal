@@ -53,7 +53,7 @@ const BADGES = {
   REP: {
     Icon: BadgeCheck,
     label: 'SRC Representative',
-    className: 'text-[#006633] dark:text-green-400',
+    className: 'text-brand dark:text-brand-light',
   },
   ADMIN: {
     Icon: BadgeCheck,

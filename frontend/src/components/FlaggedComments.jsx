@@ -145,9 +145,9 @@ export default function FlaggedComments() {
               role="tab"
               aria-selected={active}
               onClick={() => switchTab(tab.value)}
-              className={`-mb-px min-h-11 rounded-t-lg border-b-2 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${
+              className={`-mb-px min-h-11 rounded-t-lg border-b-2 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900 ${
                 active
-                  ? 'border-[#006633] text-[#006633] dark:border-green-400 dark:text-green-400'
+                  ? 'border-brand text-brand dark:border-brand-light dark:text-brand-light'
                   : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -200,7 +200,7 @@ export default function FlaggedComments() {
                     {comment.ticket && (
                       <Link
                         to={`/tickets/${comment.ticket.id}`}
-                        className="rounded font-mono text-sm font-semibold text-[#006633] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-green-400"
+                        className="rounded font-mono text-sm font-semibold text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-brand-light"
                       >
                         {comment.ticket.ticketNumber}
                       </Link>
@@ -282,7 +282,7 @@ export default function FlaggedComments() {
                         minLength={5}
                         maxLength={500}
                         placeholder="e.g. Targeted abuse of a named student."
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         Your name, the reason and the time are recorded permanently.

@@ -12,16 +12,11 @@ import { STATUSES, URGENCIES, CATEGORIES, timeAgo, dueLabel } from '../lib/const
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { ticketApi } from '../lib/api.js';
+import Badge from './ui/Badge.jsx';
 
-export function Badge({ children, className = '' }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${className}`}
-    >
-      {children}
-    </span>
-  );
-}
+// Re-exported so existing importers (TicketDetail) keep working from here
+// while the canonical definition lives in components/ui.
+export { Badge };
 
 export default function TicketCard({ ticket, onVoteChange }) {
   const { isAuthenticated } = useAuth();
@@ -135,9 +130,9 @@ export default function TicketCard({ ticket, onVoteChange }) {
             disabled={voting}
             aria-pressed={voted}
             aria-label={voted ? 'Remove your upvote' : 'Upvote this issue'}
-            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60 ${
+            className={`focus-ring flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60 ${
               voted
-                ? 'border-[#006633] bg-[#006633]/10 text-[#006633]'
+                ? 'border-brand bg-brand/10 text-brand dark:border-brand-light dark:text-brand-light'
                 : 'border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200'
             }`}
           >

@@ -286,7 +286,7 @@ export default function PortalSettings() {
         <button
           type="submit"
           disabled={saving}
-          className="rounded-lg bg-[#006633] px-5 py-2.5 font-medium text-white transition hover:bg-[#00552b] disabled:opacity-50"
+          className="rounded-lg bg-brand px-5 py-2.5 font-medium text-white transition hover:bg-brand-hover disabled:opacity-50"
         >
           {saving ? <Spinner size="sm" /> : 'Save settings'}
         </button>

@@ -15,9 +15,10 @@ import { useTickets } from '../hooks/useTickets.js';
 import { STATUSES, CATEGORIES } from '../lib/constants.js';
 import TicketCard from '../components/TicketCard.jsx';
 import { TicketCardSkeleton } from '../components/Spinner.jsx';
+import { Alert } from '../components/ui';
 
 /** Horizontal bar; width is relative to the largest value in the set. */
-function Bar({ label, value, max, colour = 'bg-[#006633]' }) {
+function Bar({ label, value, max, colour = 'bg-brand' }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0;
   return (
     <div>
@@ -34,6 +35,10 @@ function Bar({ label, value, max, colour = 'bg-[#006633]' }) {
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
+  // Track a failed stats fetch so the tiles can say so rather than showing a
+  // convincing wall of zeros. The overdue queue below has its own loading
+  // state and is unaffected either way.
+  const [statsFailed, setStatsFailed] = useState(false);
 
   // Oldest overdue first — that's the queue that needs attention
   const params = useMemo(() => ({ overdue: true, limit: 10, sort: 'oldest' }), []);
@@ -45,9 +50,15 @@ export default function AdminDashboard() {
 
     ticketApi
       .stats({ signal: controller.signal })
-      .then(setStats)
+      .then((data) => {
+        setStats(data);
+        setStatsFailed(false);
+      })
       .catch(() => {
-        if (!controller.signal.aborted) setStats(null);
+        if (!controller.signal.aborted) {
+          setStats(null);
+          setStatsFailed(true);
+        }
       });
 
     return () => controller.abort();
@@ -61,19 +72,26 @@ export default function AdminDashboard() {
       <h1 className="mb-1 text-2xl font-semibold text-slate-900 dark:text-white">Representative dashboard</h1>
       <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">Campus-wide issue overview.</p>
 
+      {statsFailed && (
+        <Alert tone="warning" className="mb-6">
+          The summary figures couldn&apos;t be loaded, so the tiles below may be incomplete. The
+          overdue queue is unaffected.
+        </Alert>
+      )}
+
       <dl className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
         {[
           // Needs an explicit dark variant: the card behind it is
           // dark:bg-slate-900, so a bare `text-slate-900` renders the
           // headline number invisible. The coloured entries below survive
           // on both backgrounds, which is how this went unnoticed.
-          ['Total', stats?.total ?? 0, 'text-slate-900 dark:text-white'],
-          ['Overdue', stats?.overdue ?? 0, 'text-red-600'],
-          ['Pending', stats?.byStatus?.PENDING ?? 0, 'text-amber-600'],
-          ['Resolved', stats?.byStatus?.RESOLVED ?? 0, 'text-green-600'],
+          ['Total', stats?.total, 'text-slate-900 dark:text-white'],
+          ['Overdue', stats?.overdue, 'text-red-600'],
+          ['Pending', stats?.byStatus?.PENDING, 'text-amber-600'],
+          ['Resolved', stats?.byStatus?.RESOLVED, 'text-green-600'],
         ].map(([label, value, colour]) => (
           <div key={label} className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <dd className={`text-2xl font-bold ${colour}`}>{value}</dd>
+            <dd className={`text-2xl font-bold ${colour}`}>{statsFailed ? '—' : value ?? 0}</dd>
             <dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{label}</dt>
           </div>
         ))}
@@ -82,7 +100,7 @@ export default function AdminDashboard() {
       <div className="mb-8 grid gap-5 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-            <TrendingUp size={17} className="text-[#006633]" />
+            <TrendingUp size={17} className="text-brand dark:text-brand-light" aria-hidden="true" />
             By status
           </h2>
           <div className="space-y-3">
@@ -94,7 +112,7 @@ export default function AdminDashboard() {
 
         <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-            <Inbox size={17} className="text-[#006633]" />
+            <Inbox size={17} className="text-brand dark:text-brand-light" aria-hidden="true" />
             By category
           </h2>
           <div className="space-y-3">
@@ -112,7 +130,7 @@ export default function AdminDashboard() {
       </div>
 
       <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-        <AlertTriangle size={17} className="text-red-500" />
+        <AlertTriangle size={17} className="text-red-500" aria-hidden="true" />
         Overdue issues
       </h2>
 
@@ -139,7 +157,7 @@ export default function AdminDashboard() {
           <div className="mt-6 text-center">
             <Link
               to="/tickets?status=PENDING"
-              className="text-sm font-medium text-[#006633] hover:underline"
+              className="focus-ring text-sm font-medium text-brand hover:underline dark:text-brand-light"
             >
               View the full queue →
             </Link>

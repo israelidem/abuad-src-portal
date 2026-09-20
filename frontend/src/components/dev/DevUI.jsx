@@ -324,7 +324,7 @@ export function Button({
   ...rest
 }) {
   const variants = {
-    primary: 'bg-[#006633] text-white hover:bg-[#00552b] disabled:opacity-50',
+    primary: 'bg-brand text-white hover:bg-brand-hover disabled:opacity-50',
     secondary:
       'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800',
     danger: 'bg-red-600 text-white hover:bg-red-700 disabled:opacity-50',
@@ -361,7 +361,7 @@ export function TextInput({ label, hint, className = '', mono = false, ...rest }
       )}
       <input
         id={id}
-        className={`mt-1 min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-white ${
+        className={`mt-1 min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-white ${
           mono ? 'font-mono text-xs' : ''
         }`}
         {...rest}
@@ -384,7 +384,7 @@ export function Select({ label, children, className = '', ...rest }) {
       <div className="relative mt-1">
         <select
           id={id}
-          className="min-h-9 w-full appearance-none rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-sm text-slate-900 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+          className="min-h-9 w-full appearance-none rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-white"
           {...rest}
         >
           {children}
@@ -412,7 +412,7 @@ export function TextArea({ label, hint, className = '', ...rest }) {
       <textarea
         id={id}
         rows={rest.rows ?? 4}
-        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-white"
         {...rest}
       />
       {hint && <p className="mt-1 text-[0.7rem] text-slate-500 dark:text-slate-400">{hint}</p>}
@@ -435,7 +435,7 @@ export function SearchBox({ value, onChange, placeholder = 'Search…', classNam
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-white"
       />
     </div>
   );
@@ -662,7 +662,7 @@ export function DataTable({ columns, rows, rowKey, empty, dense = false, sticky 
       tabIndex={0}
       role="region"
       aria-label="Data table"
-      className="-mx-4 overflow-x-auto px-4 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#006633]"
+      className="-mx-4 overflow-x-auto px-4 focus:outline-none focus-visible:ring-1 focus-visible:ring-brand"
     >
       <table className="w-full min-w-max border-collapse text-left">
         <thead>
@@ -950,7 +950,7 @@ function ConfirmDialogBody({
             onClick={() => onConfirm(typed.trim())}
             disabled={!satisfied || busy}
             className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${
-              danger ? 'bg-red-600 hover:bg-red-700' : 'bg-[#006633] hover:bg-[#00552b]'
+              danger ? 'bg-red-600 hover:bg-red-700' : 'bg-brand hover:bg-brand-hover'
             }`}
           >
             {busy && <Spinner size="sm" />}

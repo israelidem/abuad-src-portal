@@ -9,9 +9,9 @@ import { useState } from 'react';
 import { Check, Mail, Shield, Compass, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { Spinner } from '../components/Spinner.jsx';
 import RoleBadge from '../components/RoleBadge.jsx';
 import NotificationSettings from '../components/NotificationSettings.jsx';
+import { Button, Card, ConfirmDialog, Field, inputClasses } from '../components/ui';
 import { replayTour } from '../lib/tour.js';
 import { roleLabel } from '../lib/roles.js';
 
@@ -50,7 +50,7 @@ export default function Profile() {
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const update = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
@@ -58,24 +58,12 @@ export default function Profile() {
   };
 
   const handleDeleteAccount = async () => {
-    const first = window.confirm(
-      'Delete your account permanently? Your profile and sign-in will be removed. Historical reports and moderation/audit records will be retained in anonymised form.'
-    );
-    if (!first) return;
-
-    const phrase = window.prompt('Type DELETE MY ACCOUNT to confirm.');
-    if (phrase !== 'DELETE MY ACCOUNT') {
-      toast.info('Account deletion cancelled.');
-      return;
-    }
-
-    setDeleting(true);
     try {
       await deleteAccount();
       window.location.assign('/');
     } catch (err) {
       toast.error(err.displayMessage ?? err.message);
-      setDeleting(false);
+      throw err; // keep the dialog open so the user can retry
     }
   };
 
@@ -104,12 +92,12 @@ export default function Profile() {
 
       <div className="mb-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
         <p className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-          <Mail size={15} className="text-slate-400 dark:text-slate-500" />
+          <Mail size={15} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
           {user?.email}
           <span className="text-xs text-slate-400 dark:text-slate-500">(cannot be changed here)</span>
         </p>
         <p className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-          <Shield size={15} className="text-slate-400 dark:text-slate-500" />
+          <Shield size={15} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
           {ROLE_LABELS[profile?.role] ?? roleLabel(profile?.role)}
           {/* The badge on the owner's own profile, so an admin can see the
               mark other users see beside their name. Nothing renders for a
@@ -119,17 +107,9 @@ export default function Profile() {
 
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-        noValidate
-      >
+      <Card as="form" onSubmit={handleSubmit} className="space-y-4 shadow-sm" noValidate>
         {FIELDS.map(({ name, label, required }) => (
-          <div key={name}>
-            <label htmlFor={name} className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
-              {label}
-              {required && <span className="text-red-500"> *</span>}
-            </label>
+          <Field key={name} label={label} htmlFor={name} required={required} error={fieldErrors[name]}>
             <input
               id={name}
               type="text"
@@ -137,29 +117,19 @@ export default function Profile() {
               onChange={update(name)}
               required={required}
               aria-invalid={Boolean(fieldErrors[name])}
-              className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
-                fieldErrors[name]
-                  ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
-                  : 'border-slate-300 focus:border-[#006633] focus:ring-[#006633]'
-              }`}
+              aria-describedby={fieldErrors[name] ? `${name}-error` : undefined}
+              className={inputClasses({ invalid: Boolean(fieldErrors[name]) })}
             />
-            {fieldErrors[name] && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors[name]}</p>
-            )}
-          </div>
+          </Field>
         ))}
 
         <div className="flex justify-end border-t border-slate-100 pt-4 dark:border-slate-800">
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex items-center gap-2 rounded-lg bg-[#006633] px-5 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {saving ? <Spinner size="sm" /> : <Check size={15} />}
+          <Button type="submit" loading={saving}>
+            {!saving && <Check size={15} />}
             Save changes
-          </button>
+          </Button>
         </div>
-      </form>
+      </Card>
 
       {/* Outside the form — this toggle saves itself, and nesting it
           would make "Save changes" look responsible for it. */}
@@ -176,15 +146,15 @@ export default function Profile() {
               <p className="mt-1 text-sm leading-relaxed text-red-800 dark:text-red-300">
                 Permanently remove your personal profile and sign-in. Reports, comments, and audit records required for portal traceability remain anonymised.
               </p>
-              <button
+              <Button
                 type="button"
-                onClick={handleDeleteAccount}
-                disabled={deleting}
-                className="mt-4 flex min-h-11 items-center gap-2 rounded-lg border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+                variant="danger"
+                onClick={() => setConfirmOpen(true)}
+                className="mt-4"
               >
-                {deleting ? <Spinner size="sm" /> : <Trash2 size={15} />}
+                <Trash2 size={15} />
                 Permanently delete my account
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -199,23 +169,34 @@ export default function Profile() {
         the elements it points at as they are on mount, so restarting it from a
         settings page would highlight navigation the user is not looking at.
       */}
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      <Card padding="md" className="mt-6">
         <h2 className="font-semibold text-slate-900 dark:text-white">Getting started</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           Replay the short tour that points out where things are.
         </p>
-        <button
+        <Button
           type="button"
+          variant="secondary"
           onClick={() => {
             replayTour();
             window.location.assign('/dashboard');
           }}
-          className="mt-3 flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="mt-3"
         >
           <Compass size={15} />
           Show me around again
-        </button>
-      </div>
+        </Button>
+      </Card>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={handleDeleteAccount}
+        title="Delete your account?"
+        description="Your profile and sign-in will be removed. Historical reports and moderation/audit records are retained in anonymised form. This cannot be undone."
+        confirmLabel="Delete my account"
+        confirmPhrase="DELETE MY ACCOUNT"
+      />
     </div>
   );
 }

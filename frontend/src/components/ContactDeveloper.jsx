@@ -106,7 +106,7 @@ export default function ContactDeveloper({ open, onClose }) {
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#006633]/10 text-[#006633] dark:bg-green-400/10 dark:text-green-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/10 text-brand dark:bg-green-400/10 dark:text-brand-light">
               <Code2 size={18} aria-hidden="true" />
             </span>
             <h2
@@ -122,7 +122,7 @@ export default function ContactDeveloper({ open, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-slate-400 dark:hover:bg-slate-800"
+            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -148,7 +148,7 @@ export default function ContactDeveloper({ open, onClose }) {
             <dd className="mt-0.5">
               <a
                 href={`mailto:${DEVELOPER.email}`}
-                className="flex min-h-11 items-center gap-2 text-[#006633] underline decoration-1 underline-offset-2 hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-green-400"
+                className="flex min-h-11 items-center gap-2 text-brand underline decoration-1 underline-offset-2 hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-brand-light"
               >
                 <Mail size={15} aria-hidden="true" />
                 {DEVELOPER.email}
@@ -163,7 +163,7 @@ export default function ContactDeveloper({ open, onClose }) {
             <dd className="mt-0.5">
               <a
                 href={`tel:${DEVELOPER.phone}`}
-                className="flex min-h-11 items-center gap-2 text-[#006633] underline decoration-1 underline-offset-2 hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-green-400"
+                className="flex min-h-11 items-center gap-2 text-brand underline decoration-1 underline-offset-2 hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-brand-light"
               >
                 <Phone size={15} aria-hidden="true" />
                 {DEVELOPER.phone}

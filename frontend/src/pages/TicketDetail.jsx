@@ -27,7 +27,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import { STATUSES, URGENCIES, CATEGORIES, timeAgo, dueLabel, formatDate } from '../lib/constants.js';
-import { Badge } from '../components/TicketCard.jsx';
+import Badge from '../components/ui/Badge.jsx';
+import { Alert, ConfirmDialog } from '../components/ui';
 import { Spinner, FullPageSpinner } from '../components/Spinner.jsx';
 
 import StaffControls from '../components/StaffControls.jsx';
@@ -84,6 +85,10 @@ export default function TicketDetail() {
   const [internal, setInternal] = useState(false);
   const [posting, setPosting] = useState(false);
   const [voting, setVoting] = useState(false);
+
+  // The comment awaiting a flag reason, or null. Drives the ConfirmDialog that
+  // replaced the old window.prompt — see handleFlagComment.
+  const [flagTarget, setFlagTarget] = useState(null);
 
 
   /**
@@ -239,25 +244,22 @@ export default function TicketDetail() {
    * server's decision — `canSeeHiddenComment` still returns it to staff and to
    * its author.
    */
-  const handleFlagComment = async (target) => {
-    const reason = window.prompt(
-      'Why does this comment need review? The moderator sees this.\n\nThe comment is hidden from students immediately and nothing is deleted.'
-    );
-
-    // Cancelled. Not an error, so nothing is said.
-    if (reason === null) return;
+  const handleFlagComment = async (reason) => {
+    if (!flagTarget) return;
 
     if (reason.trim().length < 5) {
-      toast.error('Give a reason of at least 5 characters, or cancel.');
-      return;
+      toast.error('Give a reason of at least 5 characters.');
+      throw new Error('reason too short'); // keeps the dialog open
     }
 
     try {
-      await ticketApi.flagComment(id, target.id, reason.trim());
+      await ticketApi.flagComment(id, flagTarget.id, reason.trim());
       toast.success('Comment hidden and sent to the moderation queue.');
+      setFlagTarget(null);
       await load();
     } catch (err) {
       toast.error(err.displayMessage ?? err.message);
+      throw err; // keeps the dialog open so the reason isn't lost
     }
   };
 
@@ -265,11 +267,7 @@ export default function TicketDetail() {
 
 
   if (error) {
-    return (
-      <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-        {error}
-      </div>
-    );
+    return <Alert tone="error">{error}</Alert>;
   }
 
   const status = STATUSES[ticket.status] ?? STATUSES.PENDING;
@@ -380,9 +378,9 @@ export default function TicketDetail() {
             onClick={handleVote}
             disabled={voting}
             aria-pressed={ticket.hasVoted}
-            className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-60 ${
+            className={`focus-ring flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-60 ${
               ticket.hasVoted
-                ? 'border-[#006633] bg-[#006633]/10 text-[#006633]'
+                ? 'border-brand bg-brand/10 text-brand dark:border-brand-light dark:text-brand-light'
                 : 'border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
@@ -600,8 +598,8 @@ export default function TicketDetail() {
                 {isAdmin && c.moderationStatus !== 'PENDING' && (
                   <button
                     type="button"
-                    onClick={() => handleFlagComment(c)}
-                    className="flex min-h-9 items-center gap-1 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
+                    onClick={() => setFlagTarget(c)}
+                    className="focus-ring flex min-h-9 items-center gap-1 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
                   >
                     <Flag size={12} />
                     Flag for review
@@ -638,7 +636,7 @@ export default function TicketDetail() {
           <p className="flex items-center gap-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-400">
             <AlertCircle size={16} className="shrink-0" />
             <span>
-              <Link to="/login" className="font-medium text-[#006633] hover:underline">
+              <Link to="/login" className="font-medium text-brand hover:underline dark:text-brand-light">
                 Sign in
               </Link>{' '}
               to join the discussion.
@@ -666,7 +664,7 @@ export default function TicketDetail() {
             role="status"
             className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400"
           >
-            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#006633] dark:text-green-400" />
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-brand dark:text-brand-light" />
             <div>
               <p className="font-medium text-slate-700 dark:text-slate-300">Comments are closed</p>
               <p className="mt-0.5">
@@ -688,7 +686,7 @@ export default function TicketDetail() {
               rows={3}
               maxLength={2000}
               placeholder="Add an update or ask a question…"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500"
             />
 
             <div className="flex items-center justify-between gap-3">
@@ -698,7 +696,7 @@ export default function TicketDetail() {
                     type="checkbox"
                     checked={internal}
                     onChange={(e) => setInternal(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-[#006633] focus:ring-[#006633] dark:border-slate-700"
+                    className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand dark:border-slate-700"
                   />
                   Internal note (SRC reps only)
                 </label>
@@ -709,7 +707,7 @@ export default function TicketDetail() {
               <button
                 type="submit"
                 disabled={posting || !comment.trim()}
-                className="flex shrink-0 items-center gap-2 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+                className="focus-ring flex shrink-0 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50"
               >
                 {posting ? <Spinner size="sm" /> : <Send size={14} />}
                 Post
@@ -719,6 +717,18 @@ export default function TicketDetail() {
         )}
       </section>
 
+      <ConfirmDialog
+        open={Boolean(flagTarget)}
+        onClose={() => setFlagTarget(null)}
+        onConfirm={handleFlagComment}
+        title="Flag this comment for review?"
+        description="The comment is hidden from students immediately and sent to the moderation queue. Nothing is deleted. The moderator sees your reason."
+        confirmLabel="Flag comment"
+        variant="danger"
+        requireReason
+        reasonLabel="Why does this need review?"
+        reasonPlaceholder="At least 5 characters"
+      />
     </div>
   );
 }

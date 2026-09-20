@@ -311,7 +311,7 @@ export default function Layout({ children }) {
                 </Link>
                 <Link
                   to="/signup"
-                  className="rounded-lg bg-[#FAF92A] px-4 py-2 text-sm font-semibold text-[#006633] hover:brightness-95"
+                  className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-brand hover:brightness-95"
                 >
                   Create account
                 </Link>
@@ -477,7 +477,7 @@ export default function Layout({ children }) {
           <p>Afe Babalola University Students&apos; Representative Council</p>
           <p className="mt-1">
             Need help? Email{' '}
-            <a href="mailto:src@abuad.edu.ng" className="text-[#006633] underline">
+            <a href="mailto:src@abuad.edu.ng" className="text-brand underline">
               src@abuad.edu.ng
             </a>
           </p>
@@ -489,7 +489,7 @@ export default function Layout({ children }) {
             <button
               type="button"
               onClick={() => setContactOpen(true)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-slate-600 underline decoration-1 underline-offset-2 hover:text-[#006633] hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006633] dark:text-slate-400 dark:hover:text-green-400"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-slate-600 underline decoration-1 underline-offset-2 hover:text-brand hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:text-slate-400 dark:hover:text-brand-light"
             >
               <Code2 size={14} aria-hidden="true" />
               Contact developer

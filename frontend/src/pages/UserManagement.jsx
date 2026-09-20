@@ -15,6 +15,8 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import RoleBadge from '../components/RoleBadge.jsx';
 import AddUserDialog from '../components/AddUserDialog.jsx';
+import { Button, inputClasses } from '../components/ui';
+import { UserPlus } from 'lucide-react';
 import { ALL_ROLES, canManageAccount, canGrantRole, roleLabel } from '../lib/roles.js';
 
 
@@ -156,21 +158,15 @@ export default function UserManagement() {
   return (
     <div className="mx-auto max-w-5xl py-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Users</h1>
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Users</h1>
 
         {/* Super admin only. The endpoint refuses everyone else, so showing
             this to an ADMIN would only offer them a 403. */}
         {isSuperAdmin && (
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
+          <Button type="button" onClick={() => setAddOpen(true)}>
+            <UserPlus size={16} aria-hidden="true" />
             Add New User
-          </button>
+          </Button>
         )}
       </div>
 
@@ -185,14 +181,12 @@ export default function UserManagement() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by name, email or matric number"
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          aria-label="Search users"
+          className={`${inputClasses()} flex-1`}
         />
-        <button
-          type="submit"
-          className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 dark:bg-slate-700"
-        >
+        <Button type="submit" variant="secondary">
           Search
-        </button>
+        </Button>
       </form>
 
       {loading ? (
@@ -202,12 +196,15 @@ export default function UserManagement() {
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left text-sm">
+            <caption className="sr-only">
+              Users, their roles, report counts and account status
+            </caption>
             <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Reports</th>
-                <th className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Name</th>
+                <th scope="col" className="px-4 py-3">Role</th>
+                <th scope="col" className="px-4 py-3">Reports</th>
+                <th scope="col" className="px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-slate-900">
@@ -234,7 +231,7 @@ export default function UserManagement() {
                         disabled={busyId === user.id}
                         onChange={(e) => changeRole(user, e.target.value)}
                         aria-label={`Role for ${user.fullName}`}
-                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                        className="focus-ring rounded-lg border border-slate-300 px-2 py-1 text-xs focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                       >
                         {ROLES.map((role) => (
                           // You cannot hand out a role you do not hold, so a
@@ -273,7 +270,7 @@ export default function UserManagement() {
                         type="button"
                         disabled={busyId === user.id}
                         onClick={() => toggleActive(user)}
-                        className={`text-xs font-medium hover:underline disabled:opacity-50 ${
+                        className={`focus-ring text-xs font-medium hover:underline disabled:opacity-50 ${
                           user.isActive
                             ? 'text-red-600 dark:text-red-400'
                             : 'text-green-600 dark:text-green-400'
@@ -303,12 +300,12 @@ export default function UserManagement() {
       )}
 
       {pagination && pagination.pages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-sm">
+        <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pagination">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((p) => p - 1)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+            className="focus-ring rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
           >
             Previous
           </button>
@@ -319,11 +316,11 @@ export default function UserManagement() {
             type="button"
             disabled={page >= pagination.pages}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+            className="focus-ring rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
           >
             Next
           </button>
-        </div>
+        </nav>
       )}
     </div>
   );

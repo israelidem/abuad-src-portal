@@ -122,7 +122,7 @@ export default function AttachmentPicker({ files, onChange, disabled, maxFiles =
         className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors ${
           disabled || busy || files.length >= maxFiles
             ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-600'
-            : 'border-slate-300 text-slate-500 hover:border-[#006633] hover:bg-[#006633]/5 dark:border-slate-700 dark:text-slate-400'
+            : 'border-slate-300 text-slate-500 hover:border-brand hover:bg-brand/5 dark:border-slate-700 dark:text-slate-400'
         }`}
       >
         {busy ? (

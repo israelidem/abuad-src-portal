@@ -210,12 +210,12 @@ export default function StaffControls({ ticket, onUpdated }) {
   };
 
   const selectClass =
-    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#006633] focus:outline-none focus:ring-1 focus:ring-[#006633] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500';
+    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500';
 
   return (
-    <section className="mt-6 rounded-xl border-2 border-[#006633]/20 bg-[#006633]/[0.03] p-6">
+    <section className="mt-6 rounded-xl border-2 border-brand/20 bg-brand/[0.03] p-6">
       <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-        <Settings size={18} className="text-[#006633]" />
+        <Settings size={18} className="text-brand" />
         Representative controls
       </h2>
 
@@ -311,7 +311,7 @@ export default function StaffControls({ ticket, onUpdated }) {
           type="button"
           onClick={handleSave}
           disabled={!changed || saving}
-          className="flex min-h-11 items-center gap-2 rounded-lg bg-[#006633] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+          className="flex min-h-11 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
         >
           {saving ? <Spinner size="sm" /> : <Check size={15} />}
           Save changes
@@ -344,7 +344,7 @@ export default function StaffControls({ ticket, onUpdated }) {
         being worked.
       */}
       {isAdmin && (
-        <div className="mt-5 border-t border-[#006633]/15 pt-4">
+        <div className="mt-5 border-t border-brand/15 pt-4">
           {ticket.isFlagged ? (
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
