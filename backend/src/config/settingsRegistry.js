@@ -256,6 +256,17 @@ export const SETTINGS = {
     enforcedBy: 'backend/src/routes/ticketRoutes.js',
   },
 
+  allowComments: {
+    group: 'tickets',
+    type: 'boolean',
+    // Fail open: a settings read failure must never silently mute discussion.
+    default: true,
+    label: 'Allow comments on reports',
+    help: 'When off, students cannot post comments. SRC reps can still comment to coordinate. Existing comments stay visible.',
+    public: true, // the ticket page hides the comment box when off
+    enforcedBy: 'backend/src/routes/ticketRoutes.js',
+  },
+
   // --- Availability ----------------------------------------------------
   maintenanceMode: {
     group: 'availability',
@@ -263,9 +274,9 @@ export const SETTINGS = {
     // Fail open. Defaulting this on would wall off the portal on a blip.
     default: false,
     label: 'Maintenance mode',
-     help: 'Students can read but not submit. SRC reps keep working so they can verify the change.',
-    public: true, // every client renders the banner, signed in or not
-    enforcedBy: 'backend/src/middleware/maintenance.js',
+    help: 'Shows a full maintenance screen to everyone and blocks writes. Only developers keep access, so they can verify and disable it. Best toggled from the DEV console Emergency Controls.',
+    public: true, // every client renders the screen, signed in or not
+    enforcedBy: 'backend/src/middleware/maintenance.js, frontend/src/components/MaintenanceScreen.jsx, frontend/src/App.jsx',
   },
 
   maintenanceMessage: {

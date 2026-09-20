@@ -48,7 +48,7 @@ import { ErrorState, Pill } from '../../components/dev/DevUI.jsx';
 // Sidebar
 // ------------------------------------------------------------
 
-function ToolLink({ tool, onNavigate }) {
+function ToolLink({ tool, onNavigate, needsAttention }) {
   const Icon = tool.icon;
 
   return (
@@ -67,18 +67,26 @@ function ToolLink({ tool, onNavigate }) {
       <span className="min-w-0">
         <span className="block truncate">{tool.name}</span>
       </span>
-      {tool.kind === 'mutate' && (
+      {/*
+        The attention dot. Shown only when the server's overview reports an
+        active alert routed to this tool — a real unresolved condition, not the
+        old "this tool changes data" marker that lit up by default and never
+        cleared. When the underlying issue is resolved the alert disappears from
+        the next poll and the dot goes with it. The "changes data" safety signal
+        still lives in each tool's header badge, where it belongs.
+      */}
+      {needsAttention && (
         <span
-          aria-label="Changes data"
-          title="Changes data"
-          className="mt-1.5 ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+          aria-label="Needs attention"
+          title="This tool has an unresolved issue"
+          className="mt-1.5 ml-auto h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-500"
         />
       )}
     </NavLink>
   );
 }
 
-function Sidebar({ query, setQuery, onNavigate }) {
+function Sidebar({ query, setQuery, onNavigate, attentionTools }) {
   const grouped = useMemo(() => devToolsByCategory(), []);
 
   const matches = useMemo(() => searchDevTools(query), [query]);
@@ -143,7 +151,12 @@ function Sidebar({ query, setQuery, onNavigate }) {
                 {category.label}
               </p>
               {tools.map((tool) => (
-                <ToolLink key={tool.id} tool={tool} onNavigate={onNavigate} />
+                <ToolLink
+                  key={tool.id}
+                  tool={tool}
+                  onNavigate={onNavigate}
+                  needsAttention={attentionTools.has(tool.id)}
+                />
               ))}
             </div>
           );
@@ -177,6 +190,16 @@ export default function DevConsole() {
    */
   const [access, setAccess] = useState({ state: 'checking', error: null });
 
+  /**
+   * Tool ids that currently have an unresolved condition, from the server's
+   * overview alerts. This is the single source of truth for the sidebar's
+   * attention dots: the same alerts the Command Center renders decide the dots,
+   * so the two can never disagree, and a resolved issue clears on the next poll.
+   * Only actionable alerts (warning/error) raise a dot; purely informational
+   * ones do not, since they are not something to fix.
+   */
+  const [attentionTools, setAttentionTools] = useState(() => new Set());
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -190,6 +213,35 @@ export default function DevConsole() {
 
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (access.state !== 'granted') return undefined;
+
+    let active = true;
+
+    const poll = async () => {
+      try {
+        const data = await devApi.overview();
+        if (!active) return;
+        const next = new Set(
+          (data.alerts ?? [])
+            .filter((alert) => alert.tool && (alert.level === 'warning' || alert.level === 'error'))
+            .map((alert) => alert.tool)
+        );
+        setAttentionTools(next);
+      } catch {
+        // A failed poll leaves the last known set in place rather than
+        // clearing dots — a dropped request is not "everything resolved".
+      }
+    };
+
+    poll();
+    const id = setInterval(poll, 30_000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [access.state]);
 
   // The drawer closes from each link's own onClick — see `onNavigate` on the
   // Sidebar below. An effect watching the route param would be a second
@@ -256,7 +308,7 @@ export default function DevConsole() {
       {/* Desktop sidebar */}
       <aside className="hidden lg:block">
         <div className="sticky top-24 max-h-[calc(100vh-8rem)] overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <Sidebar query={query} setQuery={setQuery} />
+          <Sidebar query={query} setQuery={setQuery} attentionTools={attentionTools} />
         </div>
       </aside>
 
@@ -286,6 +338,7 @@ export default function DevConsole() {
               query={query}
               setQuery={setQuery}
               onNavigate={() => setDrawerOpen(false)}
+              attentionTools={attentionTools}
             />
           </div>
         </div>

@@ -646,6 +646,12 @@ model AppSettings {
   /// disabling uploads) or something absurd.
   maxAttachmentsPerTicket Int    @default(5) @map("max_attachments_per_ticket")
 
+  /// Portal-wide comment switch. When off, students cannot post comments —
+  /// POST /api/tickets/:id/comments returns 403 and the box is replaced by a
+  /// notice. Staff keep commenting so they can still coordinate. Defaults on
+  /// so a settings read failure never silently mutes the discussion.
+  allowComments         Boolean  @default(true) @map("allow_comments")
+
   updatedById           String?  @map("updated_by_id") @db.Uuid
   updatedBy             Profile? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
   updatedAt             DateTime @updatedAt @map("updated_at")

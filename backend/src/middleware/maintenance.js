@@ -1,22 +1,33 @@
 /**
  * Maintenance mode.
  *
- * Blocks student writes while letting staff work and leaving reads open.
- * A read-only portal during a migration is far more useful than a wall —
- * students can still look up a ticket, they just can't file a new one.
+ * When on, every write is refused for everyone except the DEV role, which
+ * owns the toggle and must be able to disable it. The frontend renders a
+ * full-screen maintenance notice to non-DEV users; this middleware is the
+ * matching server-side enforcement so the wall cannot be bypassed with a
+ * direct API call.
  *
- * Mounted before the routers, so it covers every mutating endpoint
- * without each one having to remember the check.
+ * Mounted before the routers, so it covers every mutating endpoint without
+ * each one having to remember the check. `ALWAYS_ALLOWED` keeps auth and the
+ * settings endpoint open so recovery is always possible.
  */
 
 import { getSettings } from '../services/settingsService.js';
 import { optionalAuth } from './auth.js';
-import { STAFF_ROLES } from '../config/roles.js';
 
 const WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
-/** Staff need to keep working during maintenance — that's the point of it. */
-const EXEMPT_ROLES = new Set(STAFF_ROLES);
+/**
+ * Only the DEV role keeps full access while maintenance mode is on.
+ *
+ * The frontend renders a full maintenance screen to everyone else, and this
+ * guard is the matching server-side enforcement so the wall cannot be bypassed
+ * with a direct API call. DEV is the role that owns the emergency toggle, so it
+ * must retain access to disable it — and `ALWAYS_ALLOWED` keeps the auth and
+ * settings endpoints open regardless, so recovery is always possible and the
+ * control panel cannot lock itself out.
+ */
+const EXEMPT_ROLES = new Set(['DEV']);
 
 /**
  * Paths that must keep working even for students, or maintenance mode
@@ -47,7 +58,7 @@ export const maintenanceGuard = async (req, res, next) => {
     return res.status(503).json({
       error:
         maintenanceMessage ||
-        'The portal is briefly down for maintenance. You can still read existing reports — please try again shortly.',
+        'The portal is temporarily down for maintenance. Please try again shortly.',
       maintenanceMode: true,
     });
   } catch {

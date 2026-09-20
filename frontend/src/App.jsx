@@ -38,13 +38,15 @@
  */
 
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 
-import { AuthProvider } from './context/AuthContext.jsx';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
+import { usePortalSettings } from './hooks/usePortalSettings.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Layout from './components/Layout.jsx';
+import MaintenanceScreen from './components/MaintenanceScreen.jsx';
 import UpdatePrompt from './components/UpdatePrompt.jsx';
 import { FullPageSpinner } from './components/Spinner.jsx';
 import {
@@ -123,6 +125,39 @@ function LayoutWithSuspense() {
   );
 }
 
+/**
+ * Whole-portal maintenance gate.
+ *
+ * When maintenance mode is on, everyone except the DEV role sees the full
+ * maintenance screen instead of the app — a student cannot slip past it by
+ * visiting another route, which the thin banner it replaces allowed. DEV keeps
+ * full access because DEV owns the emergency toggle and must be able to lift it.
+ *
+ * The `/login` route stays reachable so a developer can sign in to do exactly
+ * that; RedirectIfAuthenticated then sends an already-signed-in DEV onward. The
+ * server enforces the same rule (middleware/maintenance.js), so this is the UX
+ * half of a control that cannot be bypassed by hiding the screen.
+ */
+function MaintenanceGate({ children }) {
+  const { settings } = usePortalSettings();
+  const { isDev } = useAuth();
+  const location = useLocation();
+
+  const onLogin = location.pathname === '/login';
+
+  if (settings.maintenanceMode && !isDev && !onLogin) {
+    return (
+      <MaintenanceScreen
+        portalName={settings.portalName}
+        message={settings.maintenanceMessage}
+        description={settings.portalDescription}
+      />
+    );
+  }
+
+  return children;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -136,6 +171,7 @@ export default function App() {
                   a lazy route is loading. */}
               <UpdatePrompt />
 
+              <MaintenanceGate>
               <Routes>
                 <Route element={<LayoutWithSuspense />}>
                   {/* Public */}
@@ -235,6 +271,7 @@ export default function App() {
                   <Route path="*" element={<Navigate to="/404" replace />} />
                 </Route>
               </Routes>
+              </MaintenanceGate>
             </ToastProvider>
           </AuthProvider>
         </ThemeProvider>

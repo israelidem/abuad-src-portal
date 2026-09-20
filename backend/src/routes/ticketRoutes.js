@@ -802,6 +802,18 @@ router.post(
     // isInternal is staff-only regardless of what the client sends
     const staff = isStaffUser(req.user);
 
+    // Portal-wide comment switch. Enforced server-side, not just hidden in
+    // the UI: a student replaying the request from devtools gets the same
+    // refusal. Staff keep commenting so they can still coordinate while
+    // student discussion is paused. Read fresh so a just-flipped setting
+    // takes effect immediately rather than after the settings cache TTL.
+    if (!staff) {
+      const { allowComments } = await getSettings({ fresh: true });
+      if (allowComments === false) {
+        throw new ApiError(403, 'Commenting is currently disabled by the SRC.');
+      }
+    }
+
     const isInternal = isAdminRole(req.user) && req.body.isInternal === true;
 
     // Automatic moderation. Runs before the insert so the comment is

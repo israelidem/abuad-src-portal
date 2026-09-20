@@ -25,6 +25,7 @@ import { ticketApi } from '../lib/api.js';
 import { getAttachmentUrl } from '../lib/uploads.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { usePortalSettings } from '../hooks/usePortalSettings.js';
 import { STATUSES, URGENCIES, CATEGORIES, timeAgo, dueLabel, formatDate } from '../lib/constants.js';
 import { Badge } from '../components/TicketCard.jsx';
 import { Spinner, FullPageSpinner } from '../components/Spinner.jsx';
@@ -67,8 +68,12 @@ function RatingStars({ score }) {
 export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isAdmin, user } = useAuth();
+  const { isAuthenticated, isStaff, isAdmin } = useAuth();
   const toast = useToast();
+  const { settings: portalSettings } = usePortalSettings();
+  // Portal-wide comment switch, mirrored from the same public setting the API
+  // enforces. Staff keep commenting; students see a notice instead of the box.
+  const commentsDisabled = portalSettings.allowComments === false && !isStaff;
 
 
   const [ticket, setTicket] = useState(null);
@@ -519,9 +524,13 @@ export default function TicketDetail() {
                 {/* Moderation state was already being sent to a comment's
                     own author and never rendered, so a comment held for
                     review looked identical to one nobody had replied to. */}
-                 {c.moderationStatus === 'PENDING' && c.author?.id === user?.id && (
+                 {/* Shown to the author (so they know why nobody replies) and
+                     to every staff member (so a moderator knows this comment is
+                     hidden from students), but never to unrelated users. */}
+                 {c.moderationStatus === 'PENDING' && (c.isOwnComment || isStaff) && (
                   <Badge className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
-                    Under review
+                    <Flag size={10} className="mr-1" />
+                    Flagged · under review
                   </Badge>
                 )}
                 {c.moderationStatus === 'REJECTED' && (
@@ -537,14 +546,32 @@ export default function TicketDetail() {
               {/* `user-text` carries whitespace-pre-wrap plus
                   overflow-wrap:anywhere — a pasted URL used to widen the
                   page and take the whole layout off-centre with it. */}
-              {c.moderationStatus === 'PENDING' && c.author?.id === user?.id ? (
+              {c.moderationStatus === 'PENDING' && c.isOwnComment ? (
+                // The author: struck through with a plain-language notice, and
+                // no moderation detail that would hand them a way to reword.
                 <div className="relative rounded-md border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
                   <p className="user-text text-sm text-slate-700 line-through decoration-amber-600/80 decoration-2 dark:text-slate-300">
                     {c.body}
                   </p>
-                  <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                  <p className="mt-2 flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                    <Flag size={12} />
                     Flagged for review. This comment is temporarily unavailable to other users.
                   </p>
+                </div>
+              ) : c.moderationStatus === 'PENDING' && isStaff ? (
+                // Staff/moderators: the text stays readable so it can be judged,
+                // but it is clearly marked as flagged and hidden from students.
+                <div className="relative rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-700/50 dark:bg-amber-950/30">
+                  <p className="mb-2 flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    <Flag size={12} />
+                    Flagged for review · hidden from everyone except this author
+                  </p>
+                  <p className="user-text text-sm text-slate-700 dark:text-slate-200">{c.body}</p>
+                  {c.moderationReason && (
+                    <p className="mt-2 border-l-2 border-amber-400 pl-2 text-xs italic text-amber-700 dark:text-amber-300">
+                      {c.moderationReason}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="user-text text-sm text-slate-700 dark:text-slate-300">{c.body}</p>
@@ -617,6 +644,19 @@ export default function TicketDetail() {
               to join the discussion.
             </span>
           </p>
+        ) : commentsDisabled ? (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400"
+          >
+            <Lock size={16} className="mt-0.5 shrink-0" />
+            <div>
+              <p className="font-medium text-slate-700 dark:text-slate-300">Commenting is paused</p>
+              <p className="mt-0.5">
+                The SRC has temporarily turned off comments. Existing comments stay visible.
+              </p>
+            </div>
+          </div>
         ) : ticket.commentsClosed ? (
           // Not a disabled textarea: an input the student cannot use is
           // worse than none, and the existing comments above stay readable
