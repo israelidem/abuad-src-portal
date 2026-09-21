@@ -64,17 +64,24 @@ export default function Home() {
         deliberate identity rather than a coloured rectangle. The gradient and
         overlay are pure CSS — no image, no extra request.
       */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand to-brand-hover px-6 py-16 text-center text-white sm:px-12">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand to-brand-600 px-6 py-20 text-center text-white shadow-e3 ring-1 ring-brand-900/20 sm:px-12">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(250,249,42,0.14),transparent_55%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(250,249,42,0.16),transparent_55%)]"
+        />
+        {/* A faint gold arc in the lower corner echoes the header hairline so
+            the two brand colours meet in more than one place, without turning
+            the hero into a pattern. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-accent/10 blur-2xl"
         />
         <div className="relative">
-          <h1 className="mx-auto mb-4 max-w-2xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
+          <h1 className="mx-auto mb-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-6xl">
             Campus problems, tracked until they&apos;re fixed
           </h1>
           <span aria-hidden="true" className="mx-auto mb-6 block h-1 w-16 rounded-full bg-accent" />
-          <p className="mx-auto mb-8 max-w-xl text-white/85">
+          <p className="mx-auto mb-8 max-w-xl text-base text-white/85 sm:text-lg">
             Report an issue to the Students&apos; Representative Council and follow it from submission
             to resolution.
           </p>
@@ -106,10 +113,10 @@ export default function Home() {
           ].map(([label, value]) => (
             <div
               key={label}
-              className="rounded-xl border border-slate-200 bg-white p-5 text-center dark:border-slate-800 dark:bg-slate-900"
+              className="rounded-2xl border border-slate-200/80 bg-white p-5 text-center shadow-e1 dark:border-slate-800 dark:bg-slate-900"
             >
-              <dd className="text-2xl font-bold text-brand dark:text-brand-light">{value ?? 0}</dd>
-              <dt className="mt-1 text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+              <dd className="text-3xl font-bold tracking-tight text-brand dark:text-brand-light">{value ?? 0}</dd>
+              <dt className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">{label}</dt>
             </div>
           ))}
         </dl>
@@ -119,13 +126,13 @@ export default function Home() {
         {POINTS.map(({ icon: Icon, title, body }) => (
           <div
             key={title}
-            className="rounded-xl border border-slate-200 bg-white p-6 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+            className="card-interactive rounded-2xl border border-slate-200/80 bg-white p-6 shadow-e1 dark:border-slate-800 dark:bg-slate-900"
           >
-            <span className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-brand/10 text-brand dark:bg-brand-light/10 dark:text-brand-light">
+            <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand/10 text-brand ring-1 ring-brand/10 dark:bg-brand-light/10 dark:text-brand-light dark:ring-brand-light/10">
               <Icon size={22} aria-hidden="true" />
             </span>
-            <h2 className="mb-1 font-semibold text-slate-900 dark:text-white">{title}</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">{body}</p>
+            <h2 className="mb-1.5 text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
+            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">{body}</p>
           </div>
         ))}
       </section>

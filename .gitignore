@@ -35,6 +35,11 @@ backend/backups/
 # sizes and endpoint timings. Useful locally, not something to publish.
 backend/artifacts/
 
+# Agent skills and their lockfile — local tooling used to author UI/UX work,
+# not part of the app. Kept out of the repository.
+.agents/
+skills-lock.json
+
 # Tooling residue.
 firebase-debug.log
 

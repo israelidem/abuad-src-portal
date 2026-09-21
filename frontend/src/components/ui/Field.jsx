@@ -16,11 +16,12 @@
 
 export function inputClasses({ invalid = false } = {}) {
   return [
-    'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-1',
+    'w-full min-h-11 rounded-lg border bg-white px-3 py-2.5 text-sm transition-colors',
+    'placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-offset-0',
     'dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500',
     invalid
-      ? 'border-red-300 focus:border-red-500 focus:ring-red-500 dark:border-red-800'
-      : 'border-slate-300 focus:border-brand focus:ring-brand dark:border-slate-700',
+      ? 'border-red-300 focus:border-red-500 focus:ring-red-500/40 dark:border-red-800'
+      : 'border-slate-300 hover:border-slate-400 focus:border-brand focus:ring-brand/30 dark:border-slate-700 dark:hover:border-slate-600',
   ].join(' ');
 }
 

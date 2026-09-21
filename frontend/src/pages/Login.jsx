@@ -12,6 +12,7 @@ import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import Logo from '../components/Logo.jsx';
+import { inputClasses } from '../components/ui';
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -46,7 +47,7 @@ export default function Login() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-8 shadow-e2 dark:border-slate-800 dark:bg-slate-900">
         <Logo size="lg" onLight className="mx-auto mb-4" />
         <h1 className="mb-1 text-2xl font-semibold text-slate-900 dark:text-white">Welcome back</h1>
         <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">Sign in to track and report campus issues.</p>
@@ -75,7 +76,7 @@ export default function Login() {
               autoComplete="email"
               autoFocus
               placeholder="you@abuad.edu.ng"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700"
+              className={inputClasses()}
             />
           </div>
 
@@ -91,12 +92,12 @@ export default function Login() {
                 onChange={update('password')}
                 required
                 autoComplete="current-password"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-slate-700"
+                className={`${inputClasses()} pr-10`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:text-slate-500"
+                className="focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600 dark:text-slate-500"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -113,7 +114,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
+            className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-e1 transition-[background-color,box-shadow] duration-150 hover:bg-brand-hover hover:shadow-e2 active:translate-y-px disabled:opacity-60"
           >
             {submitting && <Spinner size="sm" />}
             {submitting ? 'Signing in…' : 'Sign in'}

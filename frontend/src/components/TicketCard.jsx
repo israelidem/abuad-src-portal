@@ -56,7 +56,7 @@ export default function TicketCard({ ticket, onVoteChange }) {
   };
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+    <article className="card-interactive rounded-xl border border-slate-200/80 bg-white p-5 shadow-e1 dark:border-slate-800 dark:bg-slate-900">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Badge className={status.className}>{status.label}</Badge>
         <Badge className={urgency.className}>{urgency.label}</Badge>

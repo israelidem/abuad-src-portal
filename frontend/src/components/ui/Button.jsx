@@ -21,14 +21,15 @@
 import { Spinner } from '../Spinner.jsx';
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-ring disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex select-none items-center justify-center gap-2 rounded-lg font-semibold transition-[transform,background-color,box-shadow,border-color,color] duration-150 ease-out focus-ring active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:active:translate-y-0';
 
 const VARIANTS = {
-  primary: 'bg-brand text-white hover:bg-brand-hover',
+  primary:
+    'bg-brand text-white shadow-e1 hover:bg-brand-hover hover:shadow-e2 disabled:shadow-none',
   secondary:
-    'border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800',
+    'border border-slate-300 bg-white text-slate-700 shadow-e1 hover:bg-slate-50 hover:shadow-e2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800',
   danger:
-    'border border-red-300 bg-white text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70',
+    'border border-red-300 bg-white text-red-700 shadow-e1 hover:bg-red-50 hover:shadow-e2 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70',
   ghost:
     'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
 };

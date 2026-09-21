@@ -231,7 +231,7 @@ export default function Layout({ children }) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
+    <div className="app-backdrop flex min-h-screen flex-col">
       {/* Keyboard users can jump straight to content */}
       <a
         href="#main"
@@ -248,7 +248,17 @@ export default function Layout({ children }) {
         radius. `px-safe` falls back to the 1rem the header always had, so
         nothing changes on hardware that reports no inset.
       */}
-      <header style={{ backgroundColor: FOREST_GREEN }} className="sticky top-0 z-40 pt-safe shadow-md">
+      {/*
+        The header carries the one deliberate place the brand's two colours
+        meet: a forest-green bar finished with a thin university-gold hairline
+        along its base. The gradient (a hair darker on the left) gives the bar
+        depth without an image; `backgroundColor` stays as an inline fallback so
+        the bar is never bare green-less if the gradient utility is stripped.
+      */}
+      <header
+        style={{ backgroundColor: FOREST_GREEN }}
+        className="sticky top-0 z-40 border-b-2 border-accent/80 bg-gradient-to-r from-brand-700 via-brand to-brand-600 pt-safe shadow-e2"
+      >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-safe py-3">
           <Link to="/" className="flex min-w-0 items-center gap-2 text-white">
             <Logo size="sm" />

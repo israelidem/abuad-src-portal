@@ -176,7 +176,7 @@ export default function Signup() {
   if (!signupOpen) {
     return (
       <div className="mx-auto max-w-md py-8">
-        <Card padding="lg" className="text-center shadow-sm">
+        <Card padding="lg" className="text-center shadow-e2">
           <Logo size="lg" onLight className="mx-auto mb-4" />
           <Lock size={32} className="mx-auto mb-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <h1 className="mb-2 text-xl font-semibold text-slate-900 dark:text-white">
@@ -203,7 +203,7 @@ export default function Signup() {
   if (done) {
     return (
       <div className="mx-auto max-w-md py-8">
-        <Card padding="lg" className="text-center shadow-sm">
+        <Card padding="lg" className="text-center shadow-e2">
           <CheckCircle size={40} className="mx-auto mb-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           <h1 className="mb-2 text-xl font-semibold text-slate-900 dark:text-white">Almost there</h1>
           <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">{done}</p>
@@ -220,7 +220,7 @@ export default function Signup() {
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <Card padding="lg" className="shadow-sm">
+      <Card padding="lg" className="shadow-e2">
         <Logo size="lg" onLight className="mx-auto mb-4" />
         <h1 className="mb-1 text-2xl font-semibold text-slate-900 dark:text-white">Create your account</h1>
         <p className="mb-6 text-sm text-slate-600 dark:text-slate-400">

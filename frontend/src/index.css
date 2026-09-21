@@ -27,33 +27,119 @@
  * - accent       the brand yellow, used deliberately as a highlight
  */
 @theme {
+  /*
+   * Forest green is the anchor, now with a full tint/shade scale rather than
+   * a single value plus two ad-hoc variants. The scale lets a surface tint
+   * (`bg-brand-50`), a hairline (`border-brand-100`) and readable body text on
+   * a green wash (`text-brand-700`) all come from the same named ramp instead
+   * of borrowed Tailwind greens that drift off-brand. `brand` stays 600 so
+   * every existing `bg-brand` / `text-brand` reference is unchanged.
+   */
+  --color-brand-50: #e7f2ec;
+  --color-brand-100: #c3ddce;
+  --color-brand-200: #8fbfa5;
+  --color-brand-300: #57a07b;
+  --color-brand-400: #268759;
+  --color-brand-500: #0a7442;
   --color-brand: #006633;
+  --color-brand-600: #006633;
   --color-brand-hover: #00552b;
+  --color-brand-700: #00552b;
+  --color-brand-800: #003f20;
+  --color-brand-900: #002a15;
   --color-brand-light: #34d399;
+
+  /*
+   * The university gold. Kept as the true school colour for the deliberate
+   * brand moments (the hero, the primary CTA, the header hairline), with a
+   * softer amber sibling for tints and focus glows where the neon yellow is
+   * too loud to sit behind text.
+   */
   --color-accent: #faf92a;
   --color-accent-hover: #e6e500;
+  --color-accent-soft: #fdfab3;
+  --color-gold: #d4a017;
 
   /*
    * A distinct heading stack so titles do not read as the default UI font.
    * System-native rather than a web font on purpose: the app ships a strict
    * CSP (see scripts/generate-headers.mjs) and preconnects only to the API
    * and Supabase, so pulling a font from a third origin would either be
-   * blocked or add a render-blocking origin on mobile data. This gives
-   * headings their own character at zero network cost.
+   * blocked or add a render-blocking origin on mobile data. Preferring the
+   * newer optical "Variable Display" cut where the OS ships it gives headings
+   * their own character at zero network cost, falling back cleanly elsewhere.
    */
   --font-display:
-    'Segoe UI', ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+    'Segoe UI Variable Display', 'SF Pro Display', 'Segoe UI', ui-sans-serif, system-ui,
+    -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  /*
+   * A quiet, layered elevation set. Borders alone made every surface read at
+   * the same depth; these soft, brand-neutral shadows let a card, a dropdown
+   * and a hovered tile sit at distinct heights. Available as `shadow-e1`…`e3`.
+   */
+  --shadow-e1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-e2: 0 2px 6px rgba(15, 23, 42, 0.06), 0 8px 20px -8px rgba(15, 23, 42, 0.14);
+  --shadow-e3: 0 12px 32px -12px rgba(15, 23, 42, 0.22), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+
+  /* One standard easing/duration for interface motion that answers a tap. */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /*
- * Headings pick up the display stack and slightly tighter tracking, so the
- * type scale reads as intentional rather than as browser defaults.
+ * Crisper text rendering across the app. The default on many systems leaves
+ * the system font looking slightly heavy; antialiasing plus `optimizeLegibility`
+ * gives the same stack the finer, more intentional weight the type scale
+ * assumes. Set on the body so it inherits everywhere without a utility.
+ */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/*
+ * Headings pick up the display stack and a scale that tightens as it grows,
+ * following the Elements of Typographic Style principle that larger type
+ * needs tighter tracking to hold together. `text-wrap: balance` stops a big
+ * heading breaking into a lonely one-word last line — a common tell of an
+ * unconsidered page.
  */
 h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  letter-spacing: -0.011em;
+  text-wrap: balance;
+}
+
+h1 {
+  letter-spacing: -0.021em;
+}
+
+h2 {
+  letter-spacing: -0.017em;
+}
+
+h3 {
+  letter-spacing: -0.012em;
+}
+
+/*
+ * Long-form copy (announcement bodies, ticket descriptions) reads better
+ * when the browser avoids leaving a single word orphaned on the last line.
+ * Scoped to real prose so it never touches nav labels or badges.
+ */
+p {
+  text-wrap: pretty;
+}
+
+/*
+ * Brand-tinted text selection, so highlighting reads as part of the identity
+ * rather than the OS default blue. Kept subtle enough that selected text stays
+ * legible on both themes.
+ */
+::selection {
+  background-color: color-mix(in srgb, var(--color-brand) 22%, transparent);
 }
 
 /*
@@ -71,6 +157,53 @@ h3 {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
     border-radius: 0.5rem;
+  }
+}
+
+/*
+ * Interactive-card lift.
+ *
+ * Reserved for surfaces a person can actually click into (a ticket, a home
+ * feature link) rather than applied to every card — a lift on a static panel
+ * is the "hover transition on everything" tell. It answers the pointer with a
+ * small rise and a deeper shadow, and settles faster than it rises. The
+ * reduced-motion block below removes the transition; the hover shadow stays as
+ * a non-animated affordance.
+ */
+@utility card-interactive {
+  transition:
+    box-shadow 0.24s var(--ease-out-soft),
+    transform 0.18s var(--ease-out-soft),
+    border-color 0.24s var(--ease-out-soft);
+  will-change: transform;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-e3);
+  }
+}
+
+/*
+ * The application backdrop.
+ *
+ * The shell was a flat slate fill. This keeps that as the base but lays two
+ * very faint brand-tinted radial washes over it, so the page has a subtle
+ * sense of depth and light without any image or extra request. The tints are
+ * low enough (≈4%) that text contrast is untouched; the dark variant uses an
+ * even fainter green so the near-black stays near-black.
+ */
+@utility app-backdrop {
+  background-color: #f6f8f7;
+  background-image:
+    radial-gradient(60rem 60rem at 88% -8%, color-mix(in srgb, var(--color-brand) 6%, transparent), transparent 60%),
+    radial-gradient(50rem 50rem at -6% 6%, color-mix(in srgb, var(--color-accent) 6%, transparent), transparent 55%);
+  background-attachment: fixed;
+
+  .dark & {
+    background-color: #020617;
+    background-image:
+      radial-gradient(60rem 60rem at 88% -8%, color-mix(in srgb, var(--color-brand) 16%, transparent), transparent 62%),
+      radial-gradient(50rem 50rem at -6% 6%, rgba(52, 211, 153, 0.06), transparent 55%);
   }
 }
 

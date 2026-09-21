@@ -19,7 +19,7 @@ const PADDING = {
 export default function Card({ as: Tag = 'div', padding = 'lg', className = '', children, ...props }) {
   return (
     <Tag
-      className={`rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${PADDING[padding]} ${className}`}
+      className={`rounded-xl border border-slate-200/80 bg-white shadow-e1 dark:border-slate-800 dark:bg-slate-900 ${PADDING[padding]} ${className}`}
       {...props}
     >
       {children}
