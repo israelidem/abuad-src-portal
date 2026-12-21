@@ -110,9 +110,7 @@ const resolveSession = async (token, req = null) => {
     if (!localResult.ok && localResult.transient) {
       logger.warn('auth.local_verify_transient', { reason: localResult.reason });
       const remoteStartedAt = process.hrtime.bigint();
-      const remoteStartedAt = process.hrtime.bigint();
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    performance.remoteAuthMs += elapsedMs(remoteStartedAt);
+      const { data, error } = await supabaseAdmin.auth.getUser(token);
       performance.remoteAuthMs += elapsedMs(remoteStartedAt);
       if (error || !data?.user) throw new ApiError(401, 'Invalid or expired session.');
       authUser = data.user;
@@ -134,7 +132,9 @@ const resolveSession = async (token, req = null) => {
       };
     }
   } else {
+    const remoteStartedAt = process.hrtime.bigint();
     const { data, error } = await supabaseAdmin.auth.getUser(token);
+    performance.remoteAuthMs += elapsedMs(remoteStartedAt);
     if (error || !data?.user) {
       /*
        * Shadow mode reports the disagreement in this direction too. Local
@@ -331,7 +331,7 @@ export const optionalAuth = async (req, _res, next) => {
     // Shares the cache with requireAuth: the public board and the
     // authenticated pages send the same token, so one page load resolves
     // the session once regardless of which middleware runs.
-    const { profile, authUser } = await resolveSession(token);
+    const { profile, authUser } = await resolveSession(token, req);
 
     req.user = profile;
     req.authUser = authUser;
