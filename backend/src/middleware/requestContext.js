@@ -117,6 +117,10 @@ export const requestContext = (req, res, next) => {
       // an unauthenticated 401 legitimately has no user.
       userId: req.user?.id,
       role: req.user?.role,
+      // Safe phase timings make auth latency distinguishable from the
+      // remaining route/database work without logging credentials or PII.
+      ...(req.authPerformance ? { authPerformance: req.authPerformance } : {}),
+      ...(req.route?.path ? { route: `${req.baseUrl || ''}${req.route.path}` } : {}),
       ...(slow ? { slow: true } : {}),
     });
   });
