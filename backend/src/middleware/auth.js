@@ -58,9 +58,28 @@ const issuer = () => `${projectBase()}/auth/v1`;
  * `profiles`, not in the token, and a valid signature says nothing about a student
  * deactivated thirty seconds ago.
  */
-const resolveSession = async (token) => {
+const elapsedMs = (startedAt) => Number(process.hrtime.bigint() - startedAt) / 1e6;
+
+/**
+ * Resolve a session and attach safe timing diagnostics to the request.
+ * Timings contain no token, email, matric number or profile data.
+ */
+const resolveSession = async (token, req = null) => {
+  const startedAt = process.hrtime.bigint();
+  const performance = {
+    cacheHit: false,
+    mode: env.supabase.jwtMode,
+    localVerifyMs: 0,
+    remoteAuthMs: 0,
+    profileQueryMs: 0,
+  };
   const cached = getCachedSession(token);
-  if (cached) return cached;
+  if (cached) {
+    performance.cacheHit = true;
+    performance.totalMs = Number(elapsedMs(startedAt).toFixed(1));
+    if (req) req.authPerformance = performance;
+    return cached;
+  }
 
   const mode = env.supabase.jwtMode;
 
@@ -70,11 +89,13 @@ const resolveSession = async (token) => {
    */
   let localResult = null;
   if (mode !== 'off') {
+    const verifyStartedAt = process.hrtime.bigint();
     localResult = await verifySupabaseToken(token, {
       jwksUrl: jwksUrl(),
       issuer: issuer(),
       hmacSecret: env.supabase.jwtSecret || null,
     });
+    performance.localVerifyMs = Number(elapsedMs(verifyStartedAt).toFixed(1));
   }
 
   let authUser;
@@ -88,7 +109,9 @@ const resolveSession = async (token) => {
      */
     if (!localResult.ok && localResult.transient) {
       logger.warn('auth.local_verify_transient', { reason: localResult.reason });
+      const remoteStartedAt = process.hrtime.bigint();
       const { data, error } = await supabaseAdmin.auth.getUser(token);
+      performance.remoteAuthMs += elapsedMs(remoteStartedAt);
       if (error || !data?.user) throw new ApiError(401, 'Invalid or expired session.');
       authUser = data.user;
     } else if (!localResult.ok) {
@@ -109,7 +132,9 @@ const resolveSession = async (token) => {
       };
     }
   } else {
+    const remoteStartedAt = process.hrtime.bigint();
     const { data, error } = await supabaseAdmin.auth.getUser(token);
+    performance.remoteAuthMs += elapsedMs(remoteStartedAt);
     if (error || !data?.user) {
       /*
        * Shadow mode reports the disagreement in this direction too. Local
@@ -151,9 +176,11 @@ const resolveSession = async (token) => {
     }
   }
 
+  const profileStartedAt = process.hrtime.bigint();
   const profile = await prisma.profile.findUnique({
     where: { id: authUser.id },
   });
+  performance.profileQueryMs = Number(elapsedMs(profileStartedAt).toFixed(1));
 
   if (!profile) throw new ApiError(401, 'Profile not found.');
 
@@ -162,6 +189,8 @@ const resolveSession = async (token) => {
   if (!profile.isActive) throw new ApiError(403, 'This account has been deactivated.');
 
   cacheSession(token, profile, authUser);
+  performance.totalMs = Number(elapsedMs(startedAt).toFixed(1));
+  if (req) req.authPerformance = performance;
   return { profile, authUser };
 };
 
@@ -176,7 +205,7 @@ export const requireAuth = async (req, _res, next) => {
 
     if (!token) throw new ApiError(401, 'Authentication required.');
 
-    const { profile, authUser } = await resolveSession(token);
+    const { profile, authUser } = await resolveSession(token, req);
 
     req.user = profile;
     req.authUser = authUser;
@@ -302,7 +331,7 @@ export const optionalAuth = async (req, _res, next) => {
     // Shares the cache with requireAuth: the public board and the
     // authenticated pages send the same token, so one page load resolves
     // the session once regardless of which middleware runs.
-    const { profile, authUser } = await resolveSession(token);
+    const { profile, authUser } = await resolveSession(token, req);
 
     req.user = profile;
     req.authUser = authUser;
